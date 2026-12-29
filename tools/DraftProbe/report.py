@@ -3,6 +3,8 @@ import argparse
 import csv
 import io
 import json
+import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -56,14 +58,18 @@ def prefill(log, devices=DEVICES):
             if len(blocks) != 1 or f", {tokens} input tokens," not in blocks[0]:
                 sys.exit(f"Expected one {tokens}-token benchmark for {title}")
             lines = blocks[0].splitlines()
-            start = next(i for i, line in enumerate(lines) if line.startswith("run,requests,"))
-            end = next(i for i in range(start, len(lines)) if lines[i].startswith("Accepted "))
-            rows = list(csv.DictReader(lines[start:end]))
+            # Driver diagnostics can interleave with the CLI's CSV records.
+            records = [s for s in lines if s.startswith("run,requests,") or re.match(r"^\d+,", s)]
+            if not any(re.fullmatch(r"Accepted \d+ of [1-9]\d* proposed tokens\.", s) for s in lines):
+                sys.exit(f"{title}: missing DFlash proposals")
+            rows = list(csv.DictReader(records))
             if [r["run"] for r in rows] != ["1", "2", "3"] or any(r["requests"] != "1" for r in rows):
                 sys.exit(f"{title}: expected three single-request runs")
             for row in rows:
                 first = float(row["mean_ttft_ms"]) / 1000
                 remaining = float(row["wall_s"]) - first
+                if not (math.isfinite(remaining) and 0 < first and 0 < remaining and 1 < int(row["generated"]) <= 128):
+                    sys.exit(f"{title}: invalid prefill timing or output count")
                 rate = (int(row["generated"]) - 1) / remaining
                 yield dict(gpu=gpu, backend=backend, prompt_tokens=tokens, run=row["run"],
                            generated=row["generated"], wall_s=row["wall_s"], mean_ttft_ms=row["mean_ttft_ms"],

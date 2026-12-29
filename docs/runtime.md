@@ -28,6 +28,8 @@ The engine checks the proposed sequence with a causal forward pass. It emits onl
 
 ## DFlash-2 decoding
 
+Pass `--draft-bypass-at N` to stop drafting for active requests when concurrency reaches N. New requests can draft again below that threshold. This is off by default, including in the shared benchmarks. See the [bypass measurements](../benchmarks/draft-bypass/README.md).
+
 Pass a local assistant directory with `--draft` or `EngineOptions(..., DraftPath: path)`. The worker accepts the original BF16 Muse-Glimmer 1.5 30B assistant and the [Puli INT4 G64 checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Use the same target pack as ordinary generation.
 
 ```sh
@@ -161,11 +163,11 @@ CUDA and Vulkan kernel tests compare the rotation and both ternary and Q4 projec
 
 ## Reproduce the benchmarks
 
-Set `backend` to `cuda` or `vulkan` and `device` to the GPU index for that backend. Check device order with `nvidia-smi -L` or `vulkaninfo --summary`. Run from the repository root in Bash.
+Use the [one-command runner](../tools/DraftProbe/README.md#reproduce-the-readme-on-your-gpu) for all three README tables. To run just the prefill workload manually, set `backend` to `cuda` or `vulkan` and `device` to the GPU index for that backend. Check device order with `nvidia-smi -L` or `vulkaninfo --summary`. Run from the repository root in Bash.
 
 ```bash
 args=(--backend "$backend" --device "$device" --draft "$draft" --profile stream
-      --batch 512 --parallel 1 --max 128 --runs 3)
+      --batch 512 --parallel 1 --max 128 --runs 3 --bench-date 2026-12-29)
 ./puli bench 'Write a story about a lighthouse.' "${args[@]}"
 {
     printf 'Lorem ipsum dolor sit amet. %.0s' {1..350}
@@ -182,4 +184,4 @@ To check the drafter independently with the CLI decode timer, run the short prom
     --draft "$draft" --profile stream --max 128
 ```
 
-Check stderr for accepted proposals and the number of blocks supplied by verified history. When the latter is zero, all accepted proposals came from DFlash. The benchmark reports totals across timed runs after subtracting warmup. Chat reports a single request without warmup. The [captured logs](../benchmarks/draft-verification-linux-x64.txt) include both.
+Check stderr for accepted proposals and the number of blocks supplied by verified history. When the latter is zero, all accepted proposals came from DFlash. The benchmark reports totals across timed runs after subtracting warmup. Chat reports a single request without warmup. The [captured logs](../benchmarks/draft-verification-linux-x64.txt) include the prefill trials.

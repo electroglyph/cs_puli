@@ -132,7 +132,7 @@ def run(args, out):
                            stderr=subprocess.STDOUT, check=True)
 
 
-def summarize(out):
+def read_results(out):
     meta = json.loads((out / "environment.json").read_text(encoding="utf-8"))
     backend, index = meta["backend"], meta["device"]
     tag = backend + str(index)
@@ -145,10 +145,13 @@ def summarize(out):
         sys.exit("Unexpected checkpoint in environment.json")
     if meta["prefill_date"] != PREFILL_DATE or meta["suite_date"] != "2026-12-28":
         sys.exit("Unexpected prompt date in environment.json")
+    workload = []
     for mode in ("suite", "parallel"):
         with (out / f"dflash-{mode}-{tag}.jsonl").open() as source:
             for row in map(json.loads, source):
                 expected = None if row.get("mode") == "target" else WEIGHTS
+                if mode == "suite":
+                    workload.append((row["mode"], row["run"], row["name"], row["text"], row["input"]))
                 if row["draft_sha256"] != expected or row["device"] != index:
                     sys.exit(f"Unexpected checkpoint or device in {mode}")
     suite = list(report.summarize("suite", devices, out))
@@ -158,13 +161,36 @@ def summarize(out):
     if log.count(f"{backend.capitalize()} device {index}, ") != 2:
         sys.exit("Wrong prefill device or missing CLI logs")
     timings = list(report.prefill(log, devices))
+    return devices[tag], meta, workload, suite, parallel, timings
+
+
+def summarize(inputs, out):
+    devices, suite, parallel, timings = {}, [], [], []
+    reference = None
+    paths = []
+    for i, directory in enumerate(inputs):
+        device, meta, workload, singles, bursts, prefill = read_results(directory)
+        if device in devices.values():
+            sys.exit(f"Duplicate GPU and backend in {directory}")
+        if reference is not None and reference != workload:
+            sys.exit(f"Prompts or run order differ in {directory}")
+        reference = workload
+        devices[i] = device
+        suite.extend(singles)
+        parallel.extend(bursts)
+        timings.extend(prefill)
+        paths.append(f"{' '.join(device)} ({meta['draft_path']})")
+    if out not in inputs:
+        out.mkdir(parents=True, exist_ok=False)
+        environments = [json.loads((d / "environment.json").read_text(encoding="utf-8")) for d in inputs]
+        (out / "environments.json").write_text(json.dumps(environments, indent=2) + "\n", encoding="utf-8")
     for name, rows in (("suite", suite), ("parallel", parallel), ("prefill", timings)):
         (out / f"{name}.csv").write_text(report.as_csv(rows), encoding="utf-8")
     pooled = [r for r in suite if r["task"] == "Pooled" and r["mode"] != "target"]
     def matches(rows, key):
         return f'{sum(int(r["exact"]) for r in rows)}/{sum(int(r[key]) for r in rows)}'
-    doc = (f"# {devices[tag][0]} {devices[tag][1]}\n\n"
-           f"Assistant execution uses the {meta['draft_path']} path. "
+    environment_link = " · [Environment](environment.json)" if out in inputs else " · [Environments](environments.json)"
+    doc = ("# DFlash benchmarks\n\n" + ", ".join(paths) + "\n\n"
            f"G64 v1, greedy decoding, linear verification. Rates are in tokens/sec. "
            f"Exact matches against target-only generation were {matches(pooled, 'runs')} for single requests "
            f"and {matches(parallel, 'requests')} for the parallel sweep.\n\n"
@@ -173,7 +199,7 @@ def summarize(out):
            "Generation can overlap prefill. Use output including prefill for complete bursts.\n\n"
            "## Single-request DFlash generation by prompt\n\n| replace |\n\n"
            "Each pair shows adaptive / wide. [All modes including target only](suite.csv)\n\n"
-           "## DFlash prefill\n\n| replace |\n\n[Run timings](prefill.csv) · [Environment](environment.json)\n")
+           f"## DFlash prefill\n\n| replace |\n\n[Run timings](prefill.csv){environment_link}\n")
     result = report.render(doc, devices, suite, parallel, timings)
     (out / "README.md").write_text(result, encoding="utf-8")
     print(result)
@@ -187,20 +213,30 @@ def main():
     parser.add_argument("--model", type=Path, default=os.getenv("PULI_MODEL", str(BASE)))
     parser.add_argument("--draft", type=Path, default=Path(str(BASE) + "-DFlash2-QAT-INT4-G64"))
     parser.add_argument("--out", type=Path, help="New output directory (default is timestamped under artifacts)")
-    parser.add_argument("--summarize", type=Path, metavar="DIR", help="Only rebuild the report for a completed run")
+    offline = parser.add_mutually_exclusive_group()
+    offline.add_argument("--compare", type=Path, nargs="+", metavar="DIR", help="Compare completed runs on different GPUs")
+    offline.add_argument("--summarize", type=Path, metavar="DIR", help="Only rebuild the report for a completed run")
     args = parser.parse_args()
     if args.summarize:
-        summarize(args.summarize)
+        if args.out or args.build:
+            parser.error("--summarize only needs an existing run directory")
+        summarize([args.summarize], args.summarize)
         return
+    if args.compare and (args.build or len(args.compare) < 2):
+        parser.error("--compare needs at least two completed runs and no --build")
     if args.device < 0:
         parser.error("device must be nonnegative")
-    out = args.out or ROOT / "artifacts/benchmarks" / f"{args.backend}{args.device}-{datetime.now():%Y%m%d-%H%M%S}"
+    tag = "comparison" if args.compare else f"{args.backend}{args.device}"
+    out = args.out or ROOT / "artifacts/benchmarks" / f"{tag}-{datetime.now():%Y%m%d-%H%M%S}"
     if out.exists():
         parser.error(f"Output already exists. Choose a new --out directory. {out}")
     print(f"Results and logs in {out}", flush=True)
+    if args.compare:
+        summarize(args.compare, out)
+        return
     try:
         run(args, out)
-        summarize(out)
+        summarize([out], out)
     except subprocess.CalledProcessError as exc:
         sys.exit(f"{exc.cmd[0]} failed with exit code {exc.returncode}. Check diagnostics and logs in {out}.")
 

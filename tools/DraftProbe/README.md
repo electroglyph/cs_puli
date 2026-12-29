@@ -1,5 +1,43 @@
 # DFlash-2 greedy probe
 
+## Reproduce the README on your GPU
+
+Run [benchmark.py](benchmark.py) from the repository root with Python 3.10 or newer. It builds the selected backend with `--build`, runs all three README workloads and writes a standalone Markdown report, CSVs, raw logs and environment details. It never edits the repository benchmark tables. The full sweep includes 16 slots and needs more GPU memory than a single chat. A run can take several minutes.
+
+1. Install the [native build prerequisites](../../docs/runtime.md#build-from-source) for CUDA or Vulkan and the [.NET SDK](../../global.json). For CUDA, install a GPU-compatible PyTorch build, NumPy and safetensors. The runner uses `PULI_PYTHON` if set, then `~/.venv/bin/python` if present, then its own interpreter. Native Vulkan drafting needs only the Python standard library. A device that falls back to the Python worker needs the same dependencies as CUDA. Check the reported execution path before comparing results.
+2. Use the [LoyalAI target pack](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and the [G64 v1 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8). If the files are already present, skip the download. Otherwise, with the Hugging Face CLI installed and model access configured, run the following commands in Bash or PowerShell.
+
+```sh
+hf download LoyalAI/Loyal-Puli-1.5-30B --local-dir "$HOME/LLM/Loyal-Puli-1.5-30B"
+hf download electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64 config.json model.safetensors --revision 754662d2bdbd0ae561fa8602b3f3b250dbbffee8 --local-dir "$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
+```
+
+3. Choose **one** command for the backend you want to measure. Check local device numbers with `vulkaninfo --summary` or `nvidia-smi -L`. Use `python` in place of `python3` as needed on Windows. Close other GPU workloads. Run one benchmark at a time on each GPU.
+
+```sh
+python3 tools/DraftProbe/benchmark.py --build --backend vulkan --device 0 --out artifacts/my-vulkan
+python3 tools/DraftProbe/benchmark.py --build --backend cuda --device 0 --out artifacts/my-cuda
+```
+
+Use `--model PATH --draft PATH` for different checkpoint directories. The runner verifies the target against the embedded manifest and checks both assistant files by SHA-256. It clears engine tuning overrides, including tree verification, profiling and draft-device routing. It keeps the normal 16-row budget with draft bypass off. The CLI prefill test fixes the template date to 2026-12-29. The scheduler workloads use 2026-12-28 to match the existing reference prompts.
+
+Omit `--build` to reuse an up-to-date native build and published CLI. The runner still builds DraftProbe in Release mode. Omit `--out` to create a timestamped directory under `artifacts/benchmarks`. An existing destination is rejected to protect previous measurements.
+
+### Read and share results
+
+Open `README.md` in the output directory. Check the exact-match counts and the backend, GPU, driver, checkpoint hashes, commit and execution path in `environment.json`. Driver detection is best effort. Inspect `suite.log` and `parallel.log` for kernel fallbacks. The two CLI logs retain the raw time-to-first-token measurements. Timing excludes model loading and tokenization. Use the end-to-end output column to compare concurrent workloads, since generation can overlap prefill.
+
+Copy the entire output directory to share a run. No model files, GPU, .NET SDK or build tools are needed to regenerate the tables from those directories. The Python commands below use the same validators and table renderer as the shared report.
+
+```sh
+python3 tools/DraftProbe/benchmark.py --summarize artifacts/my-vulkan
+python3 tools/DraftProbe/benchmark.py --compare artifacts/my-vulkan artifacts/my-cuda --out artifacts/comparison
+```
+
+The comparison accepts distinct GPU and backend pairs from different machines. It checks checkpoint hashes, template dates, prompt order, input sizes, repetitions and device consistency. The CSV files include the single-request target-only control, acceptance counts and the full parallel sweep. A token mismatch is reported and retained. Throughput varies with drivers, power limits, clocks and other activity.
+
+## Single-sequence diagnostic probe
+
 Build the target backend and run from the cs_puli root. Use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the original BF16 model under `~/LLM`. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
 
 ```sh
@@ -59,7 +97,7 @@ python3 tools/DraftProbe/parallel_summary.py "$out/dflash-parallel-$tag.jsonl"
 
 Each pass processes the same eight tasks in order (copy, Python, SQL, math, explanation, description, story and extraction). These tasks reach the 96-token budget. At concurrency 16 the burst includes two copies of each task. Requests share one engine and enter the queue together. The next burst starts when the last request finishes. The engine uses greedy decoding, a 128-row batch budget and eight slots through concurrency eight, then sixteen slots for the largest burst. The drafter uses its default width subject to the scheduler's shared verification budget. Prompt lookup and prefix caching are disabled.
 
-At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. RTX Vulkan also reported a slowdown and switched to narrower tiles during the 16-slot test. The raw measurements include that fallback.
+At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. Check the device log for any fallback to narrower tiles.
 
 The probe warms each concurrency level on a separate untimed burst. It runs three measured passes and reports the median of the pass rates. Each request records its first token and completion times in seconds from the start of its burst. Tokenization and loading are outside the timer.
 
@@ -70,9 +108,11 @@ The probe warms each concurrency level on a separate untimed burst. It runs thre
 
 ## Updating the shared comparisons
 
+For a standalone comparison, use `--compare` above. Only follow this section to publish results in the root README.
+
 Use the [lighthouse CLI benchmarks](../../docs/runtime.md#reproduce-the-benchmarks) for the prefill table. Save both JSONL files under `benchmarks/` and the CLI output in [draft-verification-linux-x64.txt](../../benchmarks/draft-verification-linux-x64.txt), following the existing GPU, backend and prompt labels. For a new GPU, add its filename suffix, name and backend to `DEVICES` in [report.py](report.py).
 
-Run `python3 tools/DraftProbe/report.py --write` to rebuild all three CSVs and the matching README tables from those logs. Run `python3 tools/DraftProbe/report.py` to check them without changing files. Review the `exact` counts in the CSVs before publishing.
+Run `python3 tools/DraftProbe/report.py --write` to rebuild all three CSVs and the matching README tables from those logs. Run `python3 tools/DraftProbe/report.py` to check them without changing files. Review the `exact` counts in the CSVs before publishing. Save the run metadata in [dflash-environments.json](../../benchmarks/dflash-environments.json) under the same tag. Run `python3 tools/DraftProbe/test_benchmark.py` to check offline comparisons and rejection of mixed checkpoints and incomplete logs.
 
 ## Historical BF16 reference results
 
