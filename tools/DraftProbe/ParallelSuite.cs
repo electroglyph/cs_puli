@@ -22,19 +22,26 @@ internal static class ParallelSuite
 
     internal static async Task Run(string[] args)
     {
-        if (args.Length != 4)
-            throw new ArgumentException("parallel MODEL BACKEND DEVICE DRAFT");
-        string draftHash = Suite.DraftHash(args[3]);
+        if (args.Length is not (4 or 6))
+            throw new ArgumentException("parallel MODEL BACKEND DEVICE DRAFT [ROWS REQUESTS]");
+        bool sweep = args.Length == 6;
+        int rows = sweep ? int.Parse(args[4]) : 16;
+        int requests = sweep ? int.Parse(args[5]) : 0;
+        if (sweep && (rows is < 0 or > 64 || requests is not (4 or 8 or 16)))
+            throw new ArgumentOutOfRangeException(nameof(args));
+        string? draftHash = rows == 0 ? null : Suite.DraftHash(args[3]);
         var options = new EngineOptions(args[0], Enum.Parse<Backend>(args[1], true), int.Parse(args[2]),
-            Slots: 8, BatchTokens: 128, DraftPath: args[3]) { DisableDraftLookup = true };
+            Slots: 8, BatchTokens: sweep ? 512 : 128, DraftPath: rows == 0 ? null : args[3])
+            { DisableDraftLookup = true, VerificationRows = rows == 0 ? 16 : rows };
         using var chat = new Chat(args[0]);
         var tasks = Suite.Tasks.Where(t => t.Name is not ("JSON" or "Translation" or "Fact"))
             .Select(t => new Request(t.Name, chat.Encode(Chat.Prompt(t.Text, date: new DateOnly(2026, 12, 28))))).ToArray();
-        foreach (int slots in new[] { 8, 16 })
+        foreach (int slots in sweep ? new[] { Math.Max(8, requests) } : new[] { 8, 16 })
         {
             var config = options with { Slots = slots };
             await using var engine = await PuliEngine.LoadAsync(config);
-            foreach (int parallel in slots == 8 ? new[] { 8, 4, 2, 1 } : new[] { 16 })
+            int[] levels = sweep ? [requests] : slots == 8 ? [8, 4, 2, 1] : [16];
+            foreach (int parallel in levels)
             {
                 var clock = new Stopwatch();
                 Task<Result[]> Burst(int offset, int limit)
@@ -52,12 +59,12 @@ internal static class ParallelSuite
                     proposed = engine.ProposedTokens - proposed;
                     accepted = engine.AcceptedTokens - accepted;
                     if (engine.DraftLookupBlocks != 0 || engine.ReusedPromptTokens != 0 ||
-                        results.Any(r => r.Ids.Count < 2) || (parallel < 16 && proposed == 0))
+                        results.Any(r => r.Ids.Count < 2) || (parallel < rows && proposed == 0))
                         throw new InvalidOperationException("Invalid parallel benchmark");
                     Console.WriteLine(JsonSerializer.Serialize(new {
                         draft_sha256 = draftHash,
                         backend = config.Backend.ToString(), device = config.DeviceIndex, slots, parallel,
-                        run, offset, proposed, accepted, results
+                        rows, run, offset, proposed, accepted, results
                     }));
                 }
             }

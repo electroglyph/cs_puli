@@ -21,7 +21,9 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
     internal int DraftWidth(int active, int perSlot, int verified) =>
         active == 1 && Lookahead == 0 && verified >= 6
             ? perSlot - 1 : Math.Min(perSlot - 1, ProposalLimit);
-    internal int HeadRows => Math.Max(Slots, Math.Min(Math.Min(16, BatchTokens), Slots * (VerificationLimit + 1)));
+    // DraftProbe can test larger batches up to the native Vulkan query capacity.
+    internal int VerificationRows { get; init; } = 16;
+    internal int HeadRows => Math.Max(Slots, Math.Min(Math.Min(VerificationRows, BatchTokens), Slots * (VerificationLimit + 1)));
     // 0 = full attention on pages, 1 = sliding attention on pages,
     // larger values are per-slot ring lengths. Page ownership is unchanged.
     internal int Ring => 2048 + BatchTokens;
@@ -50,6 +52,8 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
         if (DraftPath != null && (!File.Exists(Path.Combine(DraftPath, "config.json")) ||
                                   !File.Exists(Path.Combine(DraftPath, "model.safetensors"))))
             throw new DirectoryNotFoundException($"Expected config.json and model.safetensors in {DraftPath}");
+        if (VerificationRows is < 1 or > 64)
+            throw new ArgumentOutOfRangeException(nameof(VerificationRows));
         if (Lookahead is < 0 or > 15)
             throw new ArgumentOutOfRangeException(nameof(Lookahead));
         if (DeviceIndex < 0 || Slots is < 1 or > 64 || BatchTokens < Slots || BatchTokens > 512 ||

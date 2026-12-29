@@ -155,6 +155,10 @@ Check(new PromptLookup([1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 16).Propose(proposals) ==
 }
 var autoDraft = new EngineOptions("unused", Slots: 1, DraftPath: "unused");
 Check(autoDraft.ProposalLimit == 6 && autoDraft.VerificationLimit == 15 && autoDraft.HeadRows == 16, "Automatic draft widths");
+var wideDraft = autoDraft with { Slots = 8, VerificationRows = 64 };
+Check(wideDraft.HeadRows == 64 && wideDraft.DraftWidth(8, wideDraft.HeadRows / 8, 0) == 6, "Wide verification");
+Check((wideDraft with { BatchTokens = 24 }).HeadRows == 24, "Wide verification fits batch");
+Check((wideDraft with { Lookahead = 3 }).HeadRows == 32, "Wide verification respects explicit width");
 Check((autoDraft with { Backend = Backend.Vulkan }).ProposalLimit == 7, "Vulkan query width");
 Check((autoDraft with { Lookahead = 3 }).VerificationLimit == 3, "Explicit lookahead caps lookup");
 Check((autoDraft with { BatchTokens = 4 }).HeadRows == 4, "Verification fits small batches");
