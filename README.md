@@ -57,7 +57,9 @@ draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
 ./puli bench 'Explain gravity in one sentence.' --draft "$draft" --prefix --runs 3
 ```
 
-With a drafter, CUDA defaults to six proposals and Vulkan to seven. Set `--lookahead 1` through `--lookahead 15` to tune the block size. Without a drafter, `--lookahead` still selects prompt lookup. The target checks every proposed token and owns sampling, stop decisions, rollback and packed retries. The scheduler shortens blocks for concurrent requests and tight output budgets. Throughput depends on acceptance, batch size and hardware. Compare against a run without either flag.
+DFlash proposes six tokens on CUDA and seven on Vulkan by default. When the last eight or more tokens match earlier text in the same request, prompt lookup can supply a full block of up to 15 proposals. An explicit `--lookahead 1` through `--lookahead 15` caps both sources. Without `--draft`, a positive lookahead enables lookup alone. The target checks each proposal and controls sampling, stop decisions, rollback and packed retries. Block sizes adapt to concurrency and output budgets. As with ordinary lookup, a different verification batch can change floating-point rounding.
+
+The CLI reports accepted and proposed tokens plus the number of blocks supplied by history. Read `DraftLookupBlocks` on the engine for the latter. A history match skips the assistant's query block and vocabulary projection. The worker still updates its KV cache with verified rows so it can resume on the next miss. In a mixed batch, prompt chunks and lookup blocks update history while the other slots request proposals. Native Vulkan batches prefix restores and gathers the non-anchor rows during the final RMS normalization. Deploy the managed assembly and `dflash.py` together. The worker checks protocol version 2 at startup.
 
 On Vulkan the INT4 G64 drafter runs directly on the target GPU when the register layout probe passes for 8×8 or 16×16 cooperative matrices. The CLI prints `Native Vulkan DFlash-2 INT4 G64`. This path requires neither Python nor CUDA. It reuses the target embedding and output head, keeps residuals and draft KV on the GPU and reads back the proposed IDs. Allow about 1.67 GiB for draft weights plus temporary workspace and 20 KiB per draft KV row. History uses the smaller of the shared cache capacity and 2,048 rows per slot. Proposals add 16 rows per slot, and prefix reuse adds one batch of rows. Rebuild and deploy the Vulkan library together with all the shaders.
 
@@ -66,6 +68,24 @@ On Vulkan the INT4 G64 drafter runs directly on the target GPU when the register
 ```
 
 The CUDA path, BF16 assistants and Vulkan devices without a supported register layout use the Python worker with PyTorch, NumPy and safetensors. Set `PULI_PYTHON` to the interpreter path if needed. The launcher checks `~/.venv/bin/python` and then `python3`. CUDA uses GPU IPC on the selected device and needs CUDA IPC support and a recent PyTorch build with tiled INT4 kernels. The Vulkan fallback transfers features through host memory and selects CUDA device 0 if available. Setting `PULI_DRAFT_DEVICE` explicitly forces this fallback. Use a CUDA ordinal or `-1` for CPU. Leave the variable unset for native Vulkan. The CPU path expands weights to BF16. Set `PULI_DRAFT_EAGER=1` to diagnose CUDA graph issues. The ordinary target-only runtime has no Python dependency.
+
+### DFlash measurements on Linux x64, 2026-12-29
+
+The [36 timed runs](benchmarks/draft-hybrid-linux-x64.csv) compare the preceding DFlash build with the combined policy above on the same INT4 G64 checkpoint. Each value is the median generated tokens/s of three greedy runs after warmup with one request and prefix caching. Timing includes prefix restoration, drafting, verification and scheduling, and excludes loading. The story generated 128 tokens and the copy task generated 160. The last three CSV columns are totals across each set of three runs.
+
+| Device and API | Story before → after | Repeated phrase before → after |
+|---|---:|---:|
+| RTX 3090 Ti CUDA | 107.47 → 107.66 | 311.39 → 459.50 |
+| RTX 3090 Ti Vulkan | 99.20 → 98.89 | 305.27 → 481.23 |
+| Arc A770 Vulkan | 54.50 → 55.09 | 175.97 → 255.93 |
+
+The story had zero lookup blocks and no clear speed change. The repeated phrase benefited from seven or eight lookup blocks per request. This is a favorable case for copying. The three RTX Vulkan copy runs ranged from 403 to 483 tokens/s. Use wall-clock throughput because verified tokens arrive in bursts.
+
+```sh
+tools/benchmark-draft.sh cuda 0 "$draft"
+tools/benchmark-draft.sh vulkan 1 "$draft"
+tools/benchmark-draft.sh vulkan 0 "$draft"
+```
 
 ## Build from source
 
@@ -149,6 +169,10 @@ dotnet "$tests" "$model" cuda 0     # also compare GPU tokens and cancellation
 dotnet "$tests" "$model" vulkan 0
 dotnet "$tests" "$model" vulkan 1
 dotnet "$tests" "$model" cuda 0 single
+# With the assistant directory from the DFlash example
+dotnet "$tests" "$model" cuda 0 draft "$draft" prefix stress
+dotnet "$tests" "$model" vulkan 0 draft "$draft" wide
+dotnet "$tests" "$model" vulkan 1 draft "$draft" prefix stress
 dotnet "$tests" "$model" vulkan 0 single
 dotnet "$tests" "$model" vulkan 1 single
 dotnet "$tests" "$model" cuda 0 prefix stress lookup

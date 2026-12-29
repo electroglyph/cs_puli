@@ -227,8 +227,9 @@ class Drafter:
             if not count:
                 continue
             if direct:
-                # Slot zero has 16 scratch rows immediately after the KV ring.
-                # Read the full ring and query block without gathering or copying history.
+                # A short bucket ends after the last valid position. Its
+                # unused suffix can hold the queries until verified rows
+                # overwrite them. The full ring has 16 extra scratch rows.
                 kv = self.cache[i, : bucket + count + 1]
                 kv[bucket:, 0].copy_(k[0, n:])
                 kv[bucket:, 1].copy_(v[0, n:])
@@ -265,23 +266,26 @@ class Drafter:
             return torch.stack(result) if count else None
         end = max(r[1] + r[3] for r in requests)
         bucket = min(WINDOW, max(256, 1 << (end - 1).bit_length()))
-        if not self.cuda or not count or n > count + 1 or self.eager:
+        # History-only updates have no attention reads. Reuse a graph for
+        # small verified blocks, with padding confined to the scratch rows.
+        padded = count + 1 if count else 1 << (n - 1).bit_length()
+        if not self.cuda or padded > 16 or n > padded or self.eager:
             return self.step(features, torch.tensor(requests, device=self.device), n, count, bucket)
         # Shapes depend on concurrency and context bucket, never on how many
         # proposals matched. Graphs must keep both input and output addresses.
-        direct = bucket == WINDOW and len(requests) == 1 and requests[0][0] == 0
-        key = (len(requests), count, bucket, direct)
+        direct = bool(count) and len(requests) == 1 and requests[0][0] == 0
+        key = (len(requests), count, bucket if count else padded, direct)
         if key not in self.graphs:
             if len(self.graphs) >= 12:
                 self.graphs.pop(next(iter(self.graphs)))
             cpu = torch.tensor(requests, pin_memory=True)
             meta = cpu.to(self.device)
-            self.step(features, meta, count + 1, count, bucket, direct)
+            self.step(features, meta, padded, count, bucket, direct)
             graph = torch.cuda.CUDAGraph()
             # The worker has its own non-default stream. Avoid global allocator
             # eviction and Python garbage collection on every new shape.
             graph.capture_begin()
-            output = self.step(features, meta, count + 1, count, bucket, direct)
+            output = self.step(features, meta, padded, count, bucket, direct)
             graph.capture_end()
             self.graphs[key] = graph, cpu, meta, output
         graph, cpu, meta, output = self.graphs[key]
@@ -296,7 +300,7 @@ def serve(model, features, host):
     if host:
         staging = torch.empty(features.numel(), dtype=torch.float32, pin_memory=model.cuda)
         raw = memoryview(staging.numpy()).cast("B")
-    out.write(b"R")
+    out.write(b"2")  # Protocol 2 allows trailing history-only records.
     out.flush()
     while header := inp.read(12):
         rows, n, count = struct.unpack("<3i", header)
@@ -312,7 +316,14 @@ def serve(model, features, host):
             if inp.readinto(raw[: size * 4]) != size * 4:
                 raise EOFError("Incomplete feature batch")
             features[:, :rows].copy_(staging[:size].view(5, rows, WIDTH), non_blocking=True)
-        ids = model.run(features, requests, count)
+        # History-only records follow the active queries. Do not run
+        # their convolution, attention, MLP or vocabulary projection.
+        split = n
+        while split and requests[split - 1][4] < 0:
+            split -= 1
+        if split < n:
+            model.run(features, requests[split:], 0)
+        ids = model.run(features, requests[:split], count) if split else None
         if ids is not None:
             out.write(ids.cpu().numpy().tobytes())
         else:

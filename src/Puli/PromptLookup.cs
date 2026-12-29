@@ -26,7 +26,7 @@ internal sealed class PromptLookup
         tokens[count++] = token;
     }
 
-    public int Propose(Span<int> destination)
+    public int Propose(Span<int> destination, int minimumMatch = 2)
     {
         if (count < 3 || destination.IsEmpty)
             return 0;
@@ -49,7 +49,7 @@ internal sealed class PromptLookup
             if (best == 32)
                 break;
         }
-        if (match < 0 || (ambiguous && best < 8))
+        if (best < minimumMatch || match < 0 || (ambiguous && best < 8))
             return 0;
         int distance = end - match;
         int n = Math.Min(destination.Length, best >= 8 ? 15 : best >= 4 ? 7 : best == 3 ? 4 : 2);

@@ -109,10 +109,12 @@ try
         throw new ArgumentException("Empty or oversized request. Check --cache and --max.");
     await using var engine = await PuliEngine.LoadAsync(options, stop.Token);
     Console.Error.WriteLine($"{backend} device {options.DeviceIndex}, {tokens.Length} input tokens, loaded in {load.Elapsed.TotalSeconds:F2}s");
-    void ReportLookup(long proposed = 0, long accepted = 0)
+    void ReportLookup(long proposed = 0, long accepted = 0, long lookupBlocks = 0)
     {
         if (options.Lookahead != 0 || options.DraftPath != null)
             Console.Error.WriteLine($"Accepted {engine.AcceptedTokens - accepted} of {engine.ProposedTokens - proposed} proposed tokens.");
+        if (options.DraftPath != null)
+            Console.Error.WriteLine($"Verified history supplied {engine.DraftLookupBlocks - lookupBlocks} proposal blocks.");
     }
     if (command == "bench")
     {
@@ -135,7 +137,7 @@ try
         }
         await Run(Math.Min(options.DraftPath == null ? 2 : 20, limit));
         long before = engine.ReusedPromptTokens;
-        long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens;
+        long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens, lookupBlocks = engine.DraftLookupBlocks;
         Console.WriteLine("run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms");
         for (int run = 1; run <= runs; run++)
         {
@@ -147,7 +149,7 @@ try
             int count = results.Sum(r => r.Count);
             Console.WriteLine($"{run},{parallel},{count},{seconds:F3},{count / seconds:F2},{results.Average(r => r.First):F2},{P(.5):F2},{P(.95):F2},{P(.99):F2}");
         }
-        ReportLookup(proposed, accepted);
+        ReportLookup(proposed, accepted, lookupBlocks);
         if (options.PrefixCache)
             Console.Error.WriteLine($"Reused {engine.ReusedPromptTokens - before} prompt tokens across timed runs.");
         return 0;

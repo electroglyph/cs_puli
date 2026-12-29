@@ -88,19 +88,44 @@ Check(new PromptLookup([1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 16).Propose(proposals) ==
     }
     Check(wide.CacheBytes == 52L * (32768 + 256) * 1024, "Wide Vulkan target KV");
     Check(wide.DraftRows == 34048, "Bounded drafter history, scratch and prefix");
-    var cuda = wide with { Backend = Backend.Cuda };
+    var cuda = wide with
+    {
+        Backend = Backend.Cuda
+    };
     Check(cuda.CacheBytes - wide.CacheBytes == 39L * (64 * 2304 - 32768) * 1024, "CUDA ring sizing");
-    var small = wide with { Slots = 1, PrefixCache = false, DraftPath = null, CacheTokens = 2304 };
+    var small = wide with
+    {
+        Slots = 1,
+        PrefixCache = false,
+        DraftPath = null,
+        CacheTokens = 2304
+    };
     Check(small.CacheMode(0) == 2304 && small.CacheMode(3) == 0, "Keep rings at equal capacity");
-    Check((small with { CacheTokens = 2048 }).PagedSliding, "Sub-ring page pool");
+    Check((small with
+    {
+        CacheTokens = 2048
+    }).PagedSliding, "Sub-ring page pool");
     Check(small.VulkanLoadBytes == (8L << 30) + small.CacheBytes, "Target-only budget");
     long needed = (10L << 30) + wide.CacheBytes + 34048L * 20480;
     wide.CheckVulkanBudget(needed);
     bool refused = false;
-    try { wide.CheckVulkanBudget(needed - 1); }
+    try
+    {
+        wide.CheckVulkanBudget(needed - 1);
+    }
     catch (InvalidOperationException) { refused = true; }
     Check(refused, "Reject insufficient Vulkan memory before loading weights");
 }
+var autoDraft = new EngineOptions("unused", Slots: 1, DraftPath: "unused");
+Check(autoDraft.ProposalLimit == 6 && autoDraft.VerificationLimit == 15 && autoDraft.HeadRows == 16, "Automatic draft widths");
+Check((autoDraft with { Backend = Backend.Vulkan }).ProposalLimit == 7, "Vulkan query width");
+Check((autoDraft with { Lookahead = 3 }).VerificationLimit == 3, "Explicit lookahead caps lookup");
+Check((autoDraft with { BatchTokens = 4 }).HeadRows == 4, "Verification fits small batches");
+var shortMatch = new PromptLookup([1, 2, 3, 4, 5, 1, 2, 3, 4], 8);
+Check(shortMatch.Propose(proposals, minimumMatch: 8) == 0, "Weak match must defer to DFlash");
+var strongMatch = new PromptLookup([1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8], 8);
+Check(strongMatch.Propose(proposals, minimumMatch: 8) == 15 &&
+    proposals.SequenceEqual(Enumerable.Range(0, 15).Select(i => i % 8 + 1)), "Full DFlash lookup block");
 Console.WriteLine("CPU tests passed");
 if (args.Length == 0) return;
 string path = args[0];
@@ -141,7 +166,10 @@ if (args.Contains("wide"))
     };
 int draftIndex = Array.IndexOf(args, "draft");
 if (draftIndex >= 0)
-    options = options with { DraftPath = args[draftIndex + 1] };
+    options = options with
+    {
+        DraftPath = args[draftIndex + 1]
+    };
 KernelChecks.Run(options);
 if (args.Contains("kernels")) return;
 await using var engine = new PuliEngine(options);
@@ -220,11 +248,35 @@ if (options.ProposalLimit > 0)
             result.Add(id);
         return result.ToArray();
     }
+    long prior = engine.DraftLookupBlocks;
     var repeated = await Repeat(160);
+    if (options.DraftPath != null)
+        Check(engine.DraftLookupBlocks > prior, "Expected DFlash history reuse");
     Check(repeated.Length == 160 && engine.AcceptedTokens > 0 && engine.ProposedTokens > engine.AcceptedTokens, "Expected acceptance and rejection");
     var mixed = await Task.WhenAll(Repeat(137, new Sampling(0.00001f)), Repeat(111), Generate(0));
     Check(mixed[0].SequenceEqual(repeated.Take(137)) && mixed[1].SequenceEqual(repeated.Take(111))
           && mixed[2].SequenceEqual(expected[0]), "Lookahead mixed budget or rollback mismatch");
+    if (options.DraftPath != null)
+    {
+        // The short prompt is still decoding while the longer one fills
+        // its cache. Both must keep the correct feature rows and slot IDs.
+        var filler = string.Concat(Enumerable.Repeat("Lorem ipsum dolor sit amet. ", 100));
+        var question = $"Here is the password: apricot. {filler}What was the password? Reply with one word.\n";
+        int[] longPrompt = chat.Encode(Chat.Prompt(question, date: new DateOnly(2026, 12, 28)));
+        async Task<string> Retrieve()
+        {
+            var reader = chat.CreateDecoder();
+            var text = new System.Text.StringBuilder();
+            await foreach (int token in engine.GenerateAsync(longPrompt, 64))
+                text.Append(reader.Push(token));
+            return text.Append(reader.Finish()).ToString().Trim();
+        }
+        var longRun = Retrieve();
+        var shortRun = Generate(0);
+        Check((await shortRun).SequenceEqual(expected[0]) && await longRun == "apricot", "Mixed prefill and draft decode");
+        Check((await Generate(1, 2)).SequenceEqual(expected[1].Take(2)), "Tiny budget after draft slot reuse");
+        Console.WriteLine("Mixed prefill and draft decode passed.");
+    }
     Console.WriteLine($"Lookahead passed with {engine.AcceptedTokens} accepted from {engine.ProposedTokens} proposals.");
 }
 

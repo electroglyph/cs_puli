@@ -12,7 +12,7 @@ internal sealed class DraftWorker : IDisposable
     private readonly Stream input = null!, output = null!;
     private readonly nint mapped;
     private readonly int[] packet, answer;
-    private int pending;
+    private int pending, queries;
 
     internal DraftWorker(EngineOptions options, Forward forward)
     {
@@ -48,7 +48,10 @@ internal sealed class DraftWorker : IDisposable
                 input.Write(handle);
             else
                 mapped = (nint)BitConverter.ToInt64(handle);
-            Ready();
+            // Older workers return IDs for every slot, which can desynchronize
+            // the pipe on mixed history/query batches. Check before scheduling.
+            if (output.ReadByte() != '2')
+                throw new IOException("DFlash worker startup failed or incompatible dflash.py. Check the packaged worker, Python dependencies, checkpoint and GPU memory.");
         }
         catch { Dispose(); throw; }
     }
@@ -57,6 +60,15 @@ internal sealed class DraftWorker : IDisposable
     {
         if (output.ReadByte() != 'R')
             throw new IOException("DFlash worker failed. Check Python dependencies, checkpoint and GPU memory.");
+    }
+
+    internal void RestorePrefixes(int snapshot, ReadOnlySpan<int> slots)
+    {
+        if (native != null)
+            native.RestorePrefixes(slots);
+        else
+            for (int i = 0; i < slots.Length; i += 4)
+                CopyPrefix(snapshot, slots[i + 2], slots[i]);
     }
 
     internal void CopyPrefix(int from, int to, int length)
@@ -70,11 +82,16 @@ internal sealed class DraftWorker : IDisposable
         input.Write(MemoryMarshal.AsBytes(header));
     }
 
-    internal void Add(int slot, int position, int firstRow, int count, int anchor)
+    internal void Add(int slot, int position, int firstRow, int count, int anchor = -1)
     {
         // Binary request record consumed by dflash.py. firstRow points into
         // this submission, while position addresses the per-slot KV ring.
-        int offset = 3 + pending++ * 5;
+        // Keep query records first. A negative anchor only updates history.
+        // Move the first history-only record into the new space if needed.
+        int end = 3 + pending++ * 5;
+        int offset = anchor < 0 ? end : 3 + queries++ * 5;
+        if (offset != end)
+            packet.AsSpan(offset, 5).CopyTo(packet.AsSpan(end));
         packet[offset] = slot;
         packet[offset + 1] = position;
         packet[offset + 2] = firstRow;
@@ -89,7 +106,7 @@ internal sealed class DraftWorker : IDisposable
         packet[0] = rows;
         packet[1] = pending;
         packet[2] = count;
-        var ids = answer.AsSpan(0, pending * count);
+        var ids = answer.AsSpan(0, queries * count);
         if (native != null)
             native.Run(rows, packet.AsSpan(3, pending * 5), count, ids);
         else
@@ -107,10 +124,10 @@ internal sealed class DraftWorker : IDisposable
             foreach (int token in ids)
                 if ((uint)token >= 202048)
                     throw new InvalidDataException("Invalid DFlash proposal");
-            for (int i = 0; i < pending; i++)
+            for (int i = 0; i < queries; i++)
                 ids.Slice(i * count, count).CopyTo(proposals.Slice(packet[3 + i * 5] * stride, count));
         }
-        pending = 0;
+        pending = queries = 0;
     }
 
     public void Dispose()

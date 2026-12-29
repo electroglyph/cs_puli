@@ -165,20 +165,51 @@ internal sealed class VulkanDraft
     private void Emit(Command command) => commands[used++] = command;
     private int Address(int slot, int position)
     {
-        if (slot == options.Slots) return historyRows + 16 * options.Slots + position;
-        if (!paged) return slot * Window + position % Window;
+        if (slot == options.Slots)
+            return historyRows + 16 * options.Slots + position;
+        if (!paged)
+            return slot * Window + position % Window;
         return 16 * targetMeta[options.PageBase + slot * 8192 + position / 16] + position % 16;
+    }
+
+    internal void RestorePrefixes(ReadOnlySpan<int> slots)
+    {
+        int rows = 0;
+        for (int i = 0; i < slots.Length; i += 4)
+        {
+            int length = slots[i];
+            // Each row uses two metadata words and eight workgroups.
+            if (rows + length > Math.Min(meta.Length / 2, 65535 / 8))
+            {
+                CopyRows(rows);
+                rows = 0;
+            }
+            MapPrefix(options.Slots, slots[i + 2], length, rows);
+            rows += length;
+        }
+        if (rows != 0)
+            CopyRows(rows);
     }
 
     internal void CopyPrefix(int from, int to, int length)
     {
-        used = 0;
-        last = default;
+        MapPrefix(from, to, length, 0);
+        CopyRows(length);
+    }
+
+    private void MapPrefix(int from, int to, int length, int start)
+    {
         for (int j = 0; j < length; j++)
         {
-            meta[2 * j] = Address(from, j);
-            meta[2 * j + 1] = Address(to, j);
+            meta[2 * (start + j)] = Address(from, j);
+            meta[2 * (start + j) + 1] = Address(to, j);
         }
+    }
+
+    private void CopyRows(int length)
+    {
+        used = 0;
+        last = default;
         for (int i = 0; i < 5; i++)
             Emit(new(60, 54 + i, length * 8, 1));
         device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, 2 * length), [], 0);
@@ -186,12 +217,13 @@ internal sealed class VulkanDraft
 
     internal void Run(int rows, ReadOnlySpan<int> requests, int count, Span<int> ids)
     {
-        int batch = requests.Length / 5;
+        int records = requests.Length / 5;
+        int batch = count == 0 ? 0 : ids.Length / count;
         int queries = count == 0 ? 0 : batch * (count + 1);
-        if (queries > MaxQuery || ids.Length != batch * count)
+        if (batch > records || queries > MaxQuery || ids.Length != batch * count)
             throw new InvalidOperationException("DFlash query budget exceeded");
         int n = 0;
-        for (int i = 0; i < batch; i++)
+        for (int i = 0; i < records; i++)
         {
             var r = requests.Slice(5 * i, 5);
             for (int j = 0; j < r[3]; j++, n++)
@@ -223,6 +255,10 @@ internal sealed class VulkanDraft
                 int token = i * (count + 1) + j;
                 int m = Records + 4 * (n + token);
                 meta[4 * token] = j == 0 ? r[4] : 201818;
+                // RMSNorm gathers the non-anchor rows with the same metadata
+                // field used by the target's final normalization.
+                if (j != 0)
+                    meta[4 * (i * count + j - 1) + 3] = token;
                 meta[m + 1] = index;
                 meta[m + 2] = end + j;
                 meta[m + 3] = historyRows + r[0] * 16 + j;
@@ -282,7 +318,9 @@ internal sealed class VulkanDraft
                 Pack(context + n * Width, Width, queries);
                 Project(a + "q_proj", Width, 4096, q, queries);
             }
-            Pack(context, Width, n + queries);
+            // History-only steps reuse the same normalized tile across all five layers.
+            if (i == 0 || queries != 0)
+                Pack(context, Width, n + queries);
             Project(a + "k_proj", Width, 1024, k, n + queries);
             Project(a + "v_proj", Width, 1024, v, n + queries);
             Emit(new(56, layer, 40, n + queries, q, k, v, T(a + "q_norm.weight"), T(a + "k_norm.weight"), n));
@@ -304,8 +342,7 @@ internal sealed class VulkanDraft
             return;
         layer = 59;
         int tokens = count * batch;
-        Emit(new(58, layer, 52, tokens, hidden, z, count));
-        Emit(new(14, layer, 1, tokens, z, norm, T("norm.weight")));
+        Emit(new(14, layer, 1, tokens, hidden, norm, T("norm.weight"), 4));
         Pack(norm, Width, tokens, true);
         Project("candidate_selector.hidden_projection", Width, 256, projection, tokens, true);
         var head = weights.Head;

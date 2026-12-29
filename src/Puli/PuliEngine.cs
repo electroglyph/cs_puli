@@ -14,7 +14,10 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
     // Keep speculative rows inside the small-batch projection kernels.
     internal int ProposalLimit => DraftPath != null && Lookahead == 0
         ? (Backend == Backend.Vulkan ? 7 : 6) : Lookahead;
-    internal int HeadRows => Math.Max(Slots, Math.Min(Math.Min(16, BatchTokens), Slots * (ProposalLimit + 1)));
+    // A confident copy needs no assistant query, so it can fill the
+    // verifier tile. An explicit lookahead still caps both sources.
+    internal int VerificationLimit => DraftPath != null && Lookahead == 0 ? 15 : ProposalLimit;
+    internal int HeadRows => Math.Max(Slots, Math.Min(Math.Min(16, BatchTokens), Slots * (VerificationLimit + 1)));
     // 0 = full attention on pages, 1 = sliding attention on pages,
     // larger values are per-slot ring lengths. Page ownership is unchanged.
     internal int Ring => 2048 + BatchTokens;
@@ -101,7 +104,9 @@ public sealed partial class PuliEngine : IAsyncDisposable
     private readonly DraftWorker? draft;
     private readonly Task worker;
     private int disposed;
-    private long reused, proposed, accepted;
+    private long reused, proposed, accepted, lookupBlocks;
+    /// <summary>Full proposal blocks supplied by verified history in place of DFlash.</summary>
+    public long DraftLookupBlocks => Interlocked.Read(ref lookupBlocks);
     public long ProposedTokens => Interlocked.Read(ref proposed);
     public long AcceptedTokens => Interlocked.Read(ref accepted);
     public long ReusedPromptTokens => Interlocked.Read(ref reused);
@@ -125,7 +130,6 @@ public sealed partial class PuliEngine : IAsyncDisposable
                     count++;
                     longest = Math.Max(longest, common);
                     request.Position = common;
-                    draft?.CopyPrefix(options.Slots, i, common);
                     total += common;
                 }
                 else if (first < 0 && request.Tokens.Length > 16)
@@ -133,6 +137,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
             }
             if (count > 0)
             {
+                draft?.RestorePrefixes(options.Slots, forward.Meta.AsSpan(0, 4 * count));
                 forward.CopyPrefixes(count, longest, save: false);
                 Interlocked.Add(ref reused, total);
             }
@@ -157,7 +162,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
         forward.Run(length, 0, false);
         if (draft != null)
         {
-            draft.Add(first, 0, 0, length, 0);
+            draft.Add(first, 0, 0, length);
             draft.Run(length, 0, [], 0);
             draft.CopyPrefix(first, options.Slots, length);
         }
@@ -232,7 +237,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
         var pool = new PagePool(options.CacheTokens / 16);
         var slots = new Request?[options.Slots];
         var output = new (Request Item, int Start, int Count)[slots.Length];
-        Span<int> proposals = stackalloc int[slots.Length * options.ProposalLimit];
+        Span<int> proposals = stackalloc int[slots.Length * options.VerificationLimit];
         Span<int> counts = stackalloc int[slots.Length];
         Span<(int Count, int Slot)> demand = stackalloc (int, int)[slots.Length];
         var meta = forward.Meta;
@@ -299,7 +304,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         break;
                     continue;
                 }
-                int perSlot = Math.Min(options.ProposalLimit + 1, Math.Max(1, options.HeadRows / active));
+                int perSlot = Math.Min(options.VerificationLimit + 1, Math.Max(1, options.HeadRows / active));
                 int ready = 0;
                 counts.Clear();
                 for (int slot = 0; slot < slots.Length; slot++)
@@ -314,7 +319,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                     {
                         int cap = Math.Min(perSlot, Math.Min(writable, r.Limit - r.Generated));
                         want = draft != null ? Math.Min(cap, r.DraftCount + 1)
-                            : cap > 1 ? 1 + r.Lookup!.Propose(proposals.Slice(slot * options.ProposalLimit, cap - 1)) : 1;
+                            : cap > 1 ? 1 + r.Lookup!.Propose(proposals.Slice(slot * options.VerificationLimit, cap - 1)) : 1;
                     }
                     demand[ready++] = (want, slot);
                 }
@@ -328,7 +333,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                     bool decoding = r.Position >= r.Tokens.Length;
                     for (int j = 0; j < n; j++, rows++, r.Position++)
                     {
-                        meta[4 * rows] = !decoding ? r.Tokens[r.Position] : j == 0 ? r.Next : proposals[slot * options.ProposalLimit + j - 1];
+                        meta[4 * rows] = !decoding ? r.Tokens[r.Position] : j == 0 ? r.Next : proposals[slot * options.VerificationLimit + j - 1];
                         meta[4 * rows + 1] = r.Position;
                         meta[4 * rows + 2] = slot;
                     }
@@ -353,7 +358,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                 {
                     var (r, start, heads) = output[group];
                     output[group] = default;
-                    if (draft == null && options.ProposalLimit > 0)
+                    if (options.ProposalLimit > 0)
                         r.Lookup ??= new(r.Tokens, r.Limit);
                     if (heads > 1)
                         Interlocked.Add(ref proposed, heads - 1);
@@ -393,23 +398,38 @@ public sealed partial class PuliEngine : IAsyncDisposable
                     for (int slot = 0; slot < slots.Length; slot++)
                     {
                         int n = counts[slot];
-                        if (n == 0) continue;
+                        if (n == 0)
+                            continue;
                         var r = slots[slot]!;
                         if (r.Generated < r.Limit && !r.Cancel.IsCancellationRequested)
                         {
                             int pos = meta[4 * row + 1];
                             r.DraftCount = r.Position < r.Tokens.Length ? 0 :
                                 Math.Min(perSlot - 1, r.Limit - r.Generated - 1);
-                            if (r.DraftCount > 0) width = perSlot - 1;
+                            // Long matches can supply the entire block. The assistant
+                            // still needs verified history for a later miss.
+                            int anchor = -1;
+                            if (r.DraftCount > 0)
+                            {
+                                var block = proposals.Slice(slot * options.VerificationLimit, r.DraftCount);
+                                if (r.Lookup!.Propose(block, minimumMatch: 8) != block.Length)
+                                {
+                                    width = Math.Min(perSlot - 1, options.ProposalLimit);
+                                    r.DraftCount = Math.Min(r.DraftCount, width);
+                                    anchor = r.Next;
+                                }
+                                else
+                                    Interlocked.Increment(ref lookupBlocks);
+                            }
                             // Only the final window of a long prompt is visible to DFlash.
                             // Retain absolute positions so rotary phases and ring rows agree.
                             int first = Math.Max(pos, r.Tokens.Length - 2048);
                             if (r.Position > first && r.Limit - r.Generated > 1)
-                                draft.Add(slot, first, row + first - pos, r.Position - first, r.Next);
+                                draft.Add(slot, first, row + first - pos, r.Position - first, anchor);
                         }
                         row += n;
                     }
-                    draft.Run(rows, width, proposals, options.ProposalLimit);
+                    draft.Run(rows, width, proposals, options.VerificationLimit);
                 }
             }
         }
@@ -484,7 +504,10 @@ public sealed partial class PuliEngine : IAsyncDisposable
         queue.Writer.TryComplete();
         shutdown.Cancel();
         await worker.ConfigureAwait(false);
-        try { draft?.Dispose(); }
+        try
+        {
+            draft?.Dispose();
+        }
         finally
         {
             forward.Dispose();
