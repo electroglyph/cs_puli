@@ -2,7 +2,30 @@
 
 Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs for tokenization and continuously batches requests on a single GPU.
 
-## DFlash generation by prompt
+## Parallel DFlash requests
+
+All rates are **tokens/sec**. Each burst runs concurrent requests on one GPU. The workload mixes eight prompts covering code, prose, math, copying and structured extraction. Every concurrency level uses the same prompt mix, with greedy decoding, default DFlash settings, prompt lookup disabled and no prefix reuse.
+
+| GPU | Requests | Prefill | Generation, total | Generation, per request | Output including prefill |
+|---|---:|---:|---:|---:|---:|
+| RTX 3090 Ti CUDA | 1 | 1,471.1 | 170.3 | 162.3 | 142.3 |
+| RTX 3090 Ti CUDA | 2 | 1,561.7 | 233.5 | 143.7 | 185.7 |
+| RTX 3090 Ti CUDA | 4 | 1,563.3 | 351.8 | 105.9 | 258.6 |
+| RTX 3090 Ti CUDA | 8 | 1,598.0 | 462.5 | 66.1 | 317.8 |
+| RTX 3090 Ti Vulkan | 1 | 1,439.0 | 148.7 | 152.3 | 126.6 |
+| RTX 3090 Ti Vulkan | 2 | 1,595.8 | 235.0 | 147.7 | 187.5 |
+| RTX 3090 Ti Vulkan | 4 | 1,569.3 | 366.1 | 118.0 | 270.9 |
+| RTX 3090 Ti Vulkan | 8 | 1,633.8 | 527.6 | 76.1 | 347.9 |
+| Arc A770 Vulkan | 1 | 617.9 | 85.5 | 87.3 | 69.1 |
+| Arc A770 Vulkan | 2 | 648.3 | 122.8 | 77.7 | 92.6 |
+| Arc A770 Vulkan | 4 | 656.9 | 194.3 | 60.8 | 130.9 |
+| Arc A770 Vulkan | 8 | 672.0 | 268.9 | 40.5 | 163.5 |
+
+Effective prefill runs until every request has its first token. Aggregate generation counts subsequent tokens from the earliest first token to the last completion. Those intervals can overlap. Per-request generation uses each request’s own decode time. The last column covers the entire burst. Rates are medians across three passes after warmup.
+
+At 16 active requests the scheduler uses the full verification budget for target tokens. The drafter supplied no proposals in those bursts. The [full sweep](benchmarks/dflash-parallel-linux-x64.csv) includes that limit and the [benchmark guide](tools/DraftProbe/README.md#parallel-requests) explains how to reproduce it.
+
+## Single-request DFlash generation by prompt
 
 Generation in **tokens/sec** with the [Puli DFlash-2 INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Each cell shows **default / wide** generation rates. The default proposes up to 6 tokens on CUDA and 7 on Vulkan. Wide proposes up to 15 on both. The suite disables prompt lookup so all proposals come from the assistant.
 

@@ -4,7 +4,7 @@ using Puli;
 
 internal static class Suite
 {
-    private static readonly (string Name, string Text)[] Tasks =
+    internal static readonly (string Name, string Text)[] Tasks =
     [
         ("JSON", "Return only JSON with keys name, age, city for Alice, 32, Paris."),
         ("Copy", "Repeat the phrase \"the quick brown fox jumps over the lazy dog\" exactly 20 times, one per line."),

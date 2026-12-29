@@ -2,6 +2,12 @@ using Puli;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+if (args is ["parallel", ..])
+{
+    await ParallelSuite.Run(args[1..]);
+    return;
+}
+
 if (args is ["suite", ..])
 {
     await Suite.Run(args[1..]);

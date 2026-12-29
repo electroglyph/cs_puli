@@ -40,6 +40,30 @@ Each JSON line includes the exact prompt, output IDs, time to first token and re
 
 Per-task rates are medians. Pooled rates divide total input tokens by total time to first token and total subsequent output tokens by total generation time. Each task contributes its actual token count and time. The latter includes the assistant, verification, scheduler and request completion. Speedup compares generation against the same device and task with speculation off.
 
+## Parallel requests
+
+Build the probe and set `model`, `draft` and `probe` as above. Run the commands from the repository root. The summary compares every returned ID against the matching target-only output in the single-request suite. Keep those reference files beside the new logs.
+
+```bash
+"$probe" parallel "$model" cuda 0 "$draft" > benchmarks/dflash-parallel-cuda0.jsonl
+"$probe" parallel "$model" vulkan 1 "$draft" > benchmarks/dflash-parallel-vulkan1.jsonl
+"$probe" parallel "$model" vulkan 0 "$draft" > benchmarks/dflash-parallel-vulkan0.jsonl
+python3 tools/DraftProbe/parallel_summary.py benchmarks/dflash-parallel-{cuda0,vulkan1,vulkan0}.jsonl
+```
+
+[Summary CSV](../../benchmarks/dflash-parallel-linux-x64.csv) · [RTX CUDA bursts](../../benchmarks/dflash-parallel-cuda0.jsonl) · [RTX Vulkan bursts](../../benchmarks/dflash-parallel-vulkan1.jsonl) · [Arc Vulkan bursts](../../benchmarks/dflash-parallel-vulkan0.jsonl)
+
+Each pass processes the same eight tasks in order (copy, Python, SQL, math, explanation, description, story and extraction). These tasks reach the 96-token budget. At concurrency 16 the burst includes two copies of each task. Requests share one engine and enter the queue together. The next burst starts when the last request finishes. The engine uses greedy decoding, a 128-row batch budget and eight slots through concurrency eight, then sixteen slots for the largest burst. The drafter uses its default width subject to the scheduler's shared verification budget. Prompt lookup and prefix caching are disabled.
+
+At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. RTX Vulkan also reported a slowdown and switched to narrower tiles during the 16-slot test. The raw measurements include that fallback.
+
+The probe warms each concurrency level on a separate untimed burst. It runs three measured passes and reports the median of the pass rates. Each request records its first token and completion times in seconds from the start of its burst. Tokenization and loading are outside the timer.
+
+- **Effective prefill** divides all input tokens by the sum of times until every request in each burst has its first token.
+- **Aggregate generation** divides output tokens after each request's first by the sum of the intervals from each burst's earliest first token to its last completion. These intervals can overlap prefill for slower requests.
+- **Per-request generation** takes the median of each request's subsequent tokens divided by its own elapsed time after its first token.
+- **End-to-end output** divides all emitted tokens by total burst wall time including prefill. Use this column to estimate throughput for repeated bursts.
+
 ## Historical BF16 reference results
 
 One timed pass per prompt and length, up to 128 generated tokens. All 24 comparisons matched every target ID. The [raw run](../../benchmarks/dflash2-128.jsonl) contains prompts, token IDs, counts and times. Rates below are decode tokens per second.
