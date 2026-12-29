@@ -2,6 +2,9 @@
 // A separate command pool preserves the target replay when draft shapes change.
 API uint draft_tile(Device *d) { return d->direct == Direct16 ? 16 : d->direct == Trit8 ? 8 : 0; }
 
+// The tree verifier uses wave32 attention and the path-aware cache copy.
+API uint draft_tree(Device *d) { return d->rdna && d->direct == Direct16; }
+
 API const char *draft_init(Device *d, uint bytes) try {
     uint tile = draft_tile(d);
     if (!tile || d->features.buffer)
@@ -140,7 +143,7 @@ API const char *draft_run(Device *d, const Command *commands, uint n, const uint
         double ms[PipelineCount]{};
         for (uint i = 0; i < n; i++)
             ms[commands[i].op] += (ts[i + 1] - ts[i]) * d->tick;
-        fprintf(stderr, "DFlash GPU ms (%u proposals):", size / 4);
+        fprintf(stderr, "DFlash GPU ms (%u proposals):", commands[n - 1].args.c * commands[n - 1].rows);
         for (uint i = 0; i < PipelineCount; i++)
             if (ms[i])
                 fprintf(stderr, " op%u=%.3f", i, ms[i]);

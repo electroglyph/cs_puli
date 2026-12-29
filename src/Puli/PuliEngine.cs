@@ -354,6 +354,13 @@ public sealed partial class PuliEngine : IAsyncDisposable
                     Thread.Sleep(1);
                     continue;
                 }
+                // A single greedy request can spend some verification
+                // rows on alternatives. Other shapes keep the linear chain.
+                DraftTree? tree = active == 1 && rows > 2 && rows <= 16 && outputs == rows && !sample
+                    ? draft?.Tree : null;
+                if (tree != null && !tree.Prepare(meta, rows)) tree = null;
+                draft?.Tree?.Clear();
+                int path = 0;
                 forward.Run(rows, outputs, sample);
                 for (int group = 0; group < groups; group++)
                 {
@@ -379,6 +386,20 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         r.Lookup?.Append(id);
                         if (!r.Output.Writer.TryWrite(id))
                             throw new InvalidOperationException("Output overflow");
+                        if (tree != null)
+                        {
+                            int child = tree.Child(meta, i, id, rows);
+                            if (child < 0)
+                            {
+                                path = tree.Path(i);
+                                r.Position -= heads - System.Numerics.BitOperations.PopCount((uint)path);
+                                if ((path & (path + 1)) != 0) forward.CompactPath(path);
+                                break;
+                            }
+                            Interlocked.Increment(ref accepted);
+                            i = child - 1;
+                            continue;
+                        }
                         if (i + 1 == start + heads)
                             break;
                         int nextRow = meta[4 * (i + 1) + 3];
@@ -430,7 +451,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         }
                         row += n;
                     }
-                    draft.Run(rows, width, proposals, options.VerificationLimit);
+                    draft.Run(rows, width, proposals, options.VerificationLimit, path);
                 }
             }
         }

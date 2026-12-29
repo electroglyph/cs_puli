@@ -4,7 +4,15 @@
 #define READ16(base,i) ((W[(base)+((i)>>1)] >> (((i)&1)*16)) & 65535u)
 #define HALF(base,i) halfValue(READ16(base,i))
 #define POS M[4*t+1]
+#ifdef TREE_ROWS
+#define SLOT (M[4*t+2]&65535u)
+uint pathMask=M[4*t+2]>>16;
+uint logicalPos=POS;
+if(pathMask!=0)logicalPos=POS-uint(findMSB(pathMask))+uint(bitCount(pathMask))-1;
+#else
 #define SLOT M[4*t+2]
+#define logicalPos POS
+#endif
 // Both full (0) and sliding (1) attention can use the page table.
 #define CACHE(pos) ((p.a<=1 ? M[p.b+SLOT*8192+(pos)/16]*16+(pos)%16 : SLOT*p.a+(pos)%p.a)*256)
 
@@ -155,7 +163,7 @@ if (OP == 3) {
     float f=inversesqrt(s[0]/128.0f+1e-5f)*(group<32?3.87f:1.0f);
     float y=x;
     if(p.c!=0){
-        float angle=float(POS)*pow(500000.0f,-float(l%64)/64.0f);
+        float angle=float(logicalPos)*pow(500000.0f,-float(l%64)/64.0f);
         y=x*cos(angle)+(l<64?-1.0f:1.0f)*s[128+(l^64)]*sin(angle);
     }
     BARRIER;
@@ -174,7 +182,7 @@ if (OP == 3) {
     }
 }
 if (OP == 5) {
-    uint endPos=POS+1;
+    uint endPos=logicalPos+1;
     uint first=(p.a!=0 && endPos>2048)?endPos-2048:0;
     uint part=group/32;
     uint head=group%32;
@@ -279,6 +287,23 @@ if(OP==9){
 
 // Copy each prefix token between its private allocation and the snapshot.
 if(OP==8){
+#ifdef TREE_ROWS
+    if(p.e==2){
+        // Move accepted rows toward the front. Each lane owns the same
+        // two words throughout, so no cross-lane synchronization is needed.
+        uint mask=M[0],dstPos=POS;
+        while(mask!=0){
+            uint srcPos=POS+uint(findLSB(mask));
+            if(srcPos!=dstPos){
+                uint src=CACHE(srcPos)+l,dst=CACHE(dstPos)+l;
+                C[dst]=C[src]; C[dst+128]=C[src+128];
+            }
+            mask&=mask-1;
+            dstPos++;
+        }
+        return;
+    }
+#endif
     if(group>=M[4*t])return;
     uint page=CACHE(group)/256;
     uint localWord=page*256+l;

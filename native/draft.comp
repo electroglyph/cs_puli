@@ -38,7 +38,7 @@ shared vec4 partial[128];
 shared vec2 weights[4];
 #elif OP==59
 shared float logits[64],score[16];
-shared uint ids[16],prev;
+shared uint ids[16],prev,predecessors[16];
 #endif
 void main(){
     uint l=gl_LocalInvocationID.x,t=gl_WorkGroupID.y,g=gl_WorkGroupID.x;
@@ -130,6 +130,39 @@ void main(){
 #elif OP==59
     // The target's top-64 pass returns unordered (score,id) pairs. Use
     // stable ranks for its top 16 and walk the selector on the GPU.
+    if(p.g!=0){
+        // One workgroup per draft depth. Score every predecessor against
+        // all 16 successors so alternative branches can change continuation.
+        uint row=g,base=p.f+row*272;
+        for(uint offset=0;offset<2;offset++){
+            uint src=p.a+(row-min(row,offset))*128;
+            if(l<64)logits[l]=X[src+l];
+            barrier();
+            if(l<64){
+                uint rank=0;
+                float id=X[src+64+l];
+                for(uint i=0;i<64;i++)
+                    rank+=uint(logits[i]>logits[l] || (logits[i]==logits[l] && X[src+64+i]<id));
+                if(rank<16){
+                    if(offset==0){ids[rank]=uint(id);score[rank]=logits[l];}
+                    else predecessors[rank]=row==0?M[0]:uint(id);
+                }
+            }
+            barrier();
+        }
+        if(l<16)U[base+l]=ids[l];
+        float factor[8];
+        for(uint j=0;j<8;j++)
+            factor[j]=X[p.b+row*256+j*32+lane]*bf(p.e,ids[wave]*256+j*32+lane);
+        for(uint i=0;i<16;i++){
+            float value=0;
+            for(uint j=0;j<8;j++)
+                value+=bf(p.d,predecessors[i]*256+j*32+lane)*factor[j];
+            value=subgroupAdd(value);
+            if(lane==0)X[base+16+i*16+wave]=score[wave]+value;
+        }
+        return;
+    }
     if(l==0)prev=M[4*t*(p.c+1)];
     barrier();
     for(uint step=0;step<p.c;step++){

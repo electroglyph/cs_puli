@@ -72,6 +72,13 @@ internal sealed unsafe class Device : SafeHandleZeroOrMinusOneIsInvalid
         GC.KeepAlive(this);
         return result;
     }
+    internal bool SupportsDraftTree()
+    {
+        bool supported = NativeLibrary.TryGetExport(library, "draft_tree", out nint query) &&
+            ((delegate* unmanaged[Cdecl]<nint, int>)query)(handle) != 0;
+        GC.KeepAlive(this);
+        return supported;
+    }
     internal void InitDraft(int bytes)
     {
         var init = (delegate* unmanaged[Cdecl]<nint, int, nint>)NativeLibrary.GetExport(library, "draft_init");

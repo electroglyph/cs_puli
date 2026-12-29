@@ -12,6 +12,7 @@ internal sealed class VulkanDraft
     private readonly Device device;
     private readonly Weights weights;
     private readonly int tile;
+    internal readonly DraftTree? Tree;
     private readonly int[] meta = new int[16384];
     private readonly int[] targetMeta;
     private readonly EngineOptions options;
@@ -41,6 +42,8 @@ internal sealed class VulkanDraft
         this.device = device;
         this.weights = weights;
         this.tile = tile;
+        if (options.ProposalLimit == 15 && Environment.GetEnvironmentVariable("PULI_TREE") == "1" && device.SupportsDraftTree())
+            Tree = new DraftTree();
         this.options = options;
         this.targetMeta = targetMeta;
         // Use the smaller of per-slot rings and the shared target page pool.
@@ -73,10 +76,10 @@ internal sealed class VulkanDraft
         shortlist = Reserve(MaxQuery * 6400);
         scores = Reserve(MaxQuery * 128);
         projection = Reserve(MaxQuery * 256);
-        result = Reserve(MaxQuery);
+        result = Reserve(Tree == null ? MaxQuery : DraftTree.Words);
         device.InitDraft(cursor * 4);
         Upload(path, options.DraftRows);
-        Console.Error.WriteLine($"Native Vulkan DFlash-2 INT4 G64, matrix tile {tile}");
+        Console.Error.WriteLine($"Native Vulkan DFlash-2 INT4 G64, matrix tile {tile}" + (Tree == null ? "" : ", tree verification"));
     }
 
     private void Upload(string path, int cacheRows)
@@ -215,7 +218,7 @@ internal sealed class VulkanDraft
         device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, 2 * length), [], 0);
     }
 
-    internal void Run(int rows, ReadOnlySpan<int> requests, int count, Span<int> ids)
+    internal void Run(int rows, ReadOnlySpan<int> requests, int count, Span<int> ids, int path)
     {
         int records = requests.Length / 5;
         int batch = count == 0 ? 0 : ids.Length / count;
@@ -229,7 +232,8 @@ internal sealed class VulkanDraft
             for (int j = 0; j < r[3]; j++, n++)
             {
                 int pos = r[1] + j, m = Records + 4 * n;
-                meta[m] = r[2] + j;
+                meta[m] = path == 0 ? r[2] + j : System.Numerics.BitOperations.TrailingZeroCount((uint)path);
+                path &= path - 1;
                 meta[m + 1] = r[0];
                 meta[m + 2] = pos;
                 meta[m + 3] = Address(r[0], pos);
@@ -270,7 +274,13 @@ internal sealed class VulkanDraft
             Build(rows, n, queries, count, batch);
             last = shape;
         }
-        device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, words), ids, result);
+        if (Tree != null && count == 15 && batch == 1)
+        {
+            device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, words), Tree.Scores, result);
+            Tree.Record(requests[0], ids);
+        }
+        else
+            device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, words), ids, result);
     }
 
     private void Build(int rows, int n, int queries, int count, int batch)
@@ -350,7 +360,8 @@ internal sealed class VulkanDraft
         Emit(new(tile == 8 ? 26 : 36, 61, 202048 / tile, (tokens + tile - 1) / tile, packed, logits, Width, 202048, head.Q, head.S, I: tokens));
         Emit(new(6, 61, 50, tokens, logits, shortlist));
         Emit(new(6, 61, 1, tokens, shortlist, scores, 1));
-        Emit(new(59, layer, 1, batch, scores, projection, count, T("candidate_selector.predecessor_codebook"),
-            T("candidate_selector.successor_codebook"), result));
+        bool branch = Tree != null && count == 15 && batch == 1;
+        Emit(new(59, layer, branch ? 15 : 1, batch, scores, projection, count, T("candidate_selector.predecessor_codebook"),
+            T("candidate_selector.successor_codebook"), result, branch ? 1 : 0));
     }
 }

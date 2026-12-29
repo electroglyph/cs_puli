@@ -17,7 +17,20 @@ for(int d=0;d<4;d++)value[d]=0;
 for(uint base=first;base<endPos;base+=128){
     uint count=min(128u,endPos-base);
     // Cache addresses in 64-word units are exact even with the largest pool.
-    if(l<count)s[256+l]=float(CACHE(base+l)/64+kv/64);
+    if(l<count){
+        uint pos=base+l;
+#ifdef TREE_ROWS
+        if(pathMask!=0){
+            uint root=POS-uint(findMSB(pathMask));
+            if(pos>=root){
+                uint visible=pathMask;
+                for(uint i=root;i<pos;i++)visible&=visible-1;
+                pos=root+uint(findLSB(visible));
+            }
+        }
+#endif
+        s[256+l]=float(CACHE(pos)/64+kv/64);
+    }
     BARRIER;
     for(uint i=0;i<count;i+=16){
         uint token=i+l/8;

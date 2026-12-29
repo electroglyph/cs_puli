@@ -3,4 +3,5 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
 draft="${PULI_DRAFT:-$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64}"
+export PULI_TREE="${PULI_TREE:-1}"
 exec "$root/puli" chat "$@" --backend vulkan --profile stream --draft "$draft" --lookahead 15

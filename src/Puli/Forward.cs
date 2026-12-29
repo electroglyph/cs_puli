@@ -71,6 +71,15 @@ internal sealed class Forward : IDisposable
         catch { device.Dispose(); throw; }
     }
 
+    internal void CompactPath(int path)
+    {
+        lastShape = default;
+        Meta[0] = path;
+        for (int layer = 0; layer < 52; layer++)
+            commands[layer] = new(8, layer, 1, 1, options.CacheMode(layer), options.PageBase, E: 2);
+        device.Execute(commands.AsSpan(0, 52), Updates(1), Span<float>.Empty, 0);
+    }
+
     internal void CopyPrefixes(int count, int tokens, bool save)
     {
         lastShape = default; // Prefix copies overwrite the beginning of commands.

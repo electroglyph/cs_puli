@@ -1,5 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#if OP == 3 || OP == 17 || OP == 20
+#define TREE_ROWS
+#endif
 #if OP == 20
 #undef OP
 #define OP 8

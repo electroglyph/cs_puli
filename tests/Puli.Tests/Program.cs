@@ -8,6 +8,41 @@ static void Check(bool valid, string message)
         throw new InvalidOperationException(message);
 }
 Check(Marshal.SizeOf<Command>() == 52, "Native command layout");
+// Make the second root candidate continue differently from the first.
+// Physical row 2 is a sibling, so its child must skip row 1 in both caches.
+{
+    var tree = new DraftTree();
+    var chain = new int[15];
+    for (int depth = 0; depth < 15; depth++)
+    {
+        int start = depth * 272;
+        for (int i = 0; i < 16; i++)
+        {
+            tree.Scores[start + i] = 1000 + depth * 16 + i;
+            for (int pred = 0; pred < 16; pred++)
+            {
+                float value = i == pred ? 10 : depth == 0 && i == 1 ? 9.99f : -20;
+                tree.Scores[start + 16 + 16 * pred + i] = BitConverter.SingleToInt32Bits(value);
+            }
+        }
+    }
+    tree.Record(3, chain);
+    Check(chain[0] == 1000 && chain[1] == 1016, "Linear draft fallback");
+    var treeMeta = new int[64];
+    Check(!tree.Prepare(treeMeta, 16), "Draft slot isolation");
+    for (int row = 0; row < 16; row++) treeMeta[4 * row + 2] = 3;
+    Check(tree.Prepare(treeMeta, 16), "Missing draft tree");
+    int alt = tree.Child(treeMeta, 0, 1001, 16);
+    Check(alt == 2 && tree.Path(alt) == 5, "Sibling visibility");
+    int child = tree.Child(treeMeta, alt, 1017, 16);
+    Check(child > alt && tree.Path(child) == (5 | 1 << child), "Conditional draft edge");
+    Check(tree.Child(treeMeta, alt, 1016, 16) < 0, "Rejected draft edge");
+    for (int row = 1; row < 16; row++)
+        Check((treeMeta[4 * row + 2] & 65535) == 3 && treeMeta[4 * row + 2] >>> 16 == tree.Path(row),
+            "Packed tree path");
+    tree.Clear();
+    Check(!tree.Prepare(treeMeta, 16), "Stale draft tree");
+}
 var rng = new Random(52);
 foreach (int size in new[] { 4, 16, 128, 512, 6656, 19968 })
 {

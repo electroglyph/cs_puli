@@ -99,7 +99,8 @@ internal sealed class DraftWorker : IDisposable
         packet[offset + 4] = anchor;
     }
 
-    internal unsafe void Run(int rows, int count, Span<int> proposals, int stride)
+    internal DraftTree? Tree => native?.Tree;
+    internal unsafe void Run(int rows, int count, Span<int> proposals, int stride, int path = 0)
     {
         if (pending == 0)
             return;
@@ -108,7 +109,7 @@ internal sealed class DraftWorker : IDisposable
         packet[2] = count;
         var ids = answer.AsSpan(0, queries * count);
         if (native != null)
-            native.Run(rows, packet.AsSpan(3, pending * 5), count, ids);
+            native.Run(rows, packet.AsSpan(3, pending * 5), count, ids, path);
         else
         {
             input.Write(MemoryMarshal.AsBytes(packet.AsSpan(0, 3 + pending * 5)));
