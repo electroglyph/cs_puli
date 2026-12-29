@@ -1,0 +1,25 @@
+revision,gpu,backend,filler_count,requests,run,generated,wall_s,ttft_ms,wall_output_tok_s
+cb28071,RTX 3090 Ti,CUDA,54,8,1,384,0.758,19.73,506.43
+cb28071,RTX 3090 Ti,CUDA,54,8,2,384,0.756,16.29,507.80
+split-attention-trial,RTX 3090 Ti,CUDA,54,8,1,384,0.689,18.47,557.26
+split-attention-trial,RTX 3090 Ti,CUDA,54,8,2,384,0.686,14.95,559.66
+cb28071,RTX 3090 Ti,Vulkan,54,8,1,384,0.915,18.20,419.86
+cb28071,RTX 3090 Ti,Vulkan,54,8,2,384,0.935,19.06,410.75
+split-attention-trial,RTX 3090 Ti,Vulkan,54,8,1,384,0.849,16.83,452.40
+split-attention-trial,RTX 3090 Ti,Vulkan,54,8,2,384,0.869,19.26,441.95
+cb28071,RTX 3090 Ti,Vulkan,54,16,1,768,0.968,20.17,793.35
+cb28071,RTX 3090 Ti,Vulkan,54,16,2,768,0.988,20.20,777.32
+split-attention-trial,RTX 3090 Ti,Vulkan,54,16,1,768,0.869,17.27,883.60
+split-attention-trial,RTX 3090 Ti,Vulkan,54,16,2,768,0.893,19.96,859.54
+cb28071,Arc A770,Vulkan,54,8,1,384,1.795,37.93,213.95
+cb28071,Arc A770,Vulkan,54,8,2,384,1.804,38.80,212.92
+split-attention-trial,Arc A770,Vulkan,54,8,1,384,1.417,30.53,271.04
+split-attention-trial,Arc A770,Vulkan,54,8,2,384,1.424,30.80,269.74
+cb28071,RTX 3090 Ti,CUDA,54,16,1,768,0.825,21.38,931.09
+cb28071,RTX 3090 Ti,CUDA,54,16,2,768,0.821,18.98,935.29
+split-attention-trial,RTX 3090 Ti,CUDA,54,16,1,768,0.981,24.93,783.18
+split-attention-trial,RTX 3090 Ti,CUDA,54,16,2,768,0.976,21.29,786.59
+cb28071,Arc A770,Vulkan,54,16,1,768,1.621,35.43,473.87
+cb28071,Arc A770,Vulkan,54,16,2,768,1.611,35.03,476.75
+split-attention-trial,Arc A770,Vulkan,54,16,1,768,1.623,34.72,473.32
+split-attention-trial,Arc A770,Vulkan,54,16,2,768,1.614,35.15,475.81

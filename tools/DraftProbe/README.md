@@ -89,3 +89,28 @@ One timed pass per prompt and length, up to 128 generated tokens. All 24 compari
 | Seasons | 85.51 | 83.74 | 85.18 | 79.79 |
 | Discount | 85.33 | 128.13 | 151.44 | 157.19 |
 | **Pooled** | **85.44** | **104.85** | **109.74** | **112.96** |
+
+## Cold prefix snapshots
+
+The [Arc prefix-miss measurements](../../benchmarks/prefix-miss-arc-linux-x64.csv) compare cold snapshot creation with and without DFlash. Both builds used the same target and G64 assistant as the scheduler benchmark. Each mode used a fresh Vulkan engine with prefix caching enabled, four slots, a 512-row batch and the default cache size.
+
+For each scene index from zero through five, the probe used the raw prompt below. It called `GenerateAsync(tokens, 8)` with greedy defaults. Scene zero warmed the engine. The remaining scenes changed a token near the start to force misses. The probe confirmed that `ReusedPromptTokens` stayed zero and compared the complete output IDs across builds.
+
+```csharp
+var tokens = chat.Encode($"Scene {i}. " +
+    string.Concat(Enumerable.Repeat("The light on the hill flickered. ", 20)) + "The old house");
+```
+
+Prefill measures elapsed time from submission to the first emitted token. The engine now saves the snapshot after that token becomes available. The snapshot still costs GPU time before the next decode step.
+
+## Target-only attention comparison
+
+The [target-only parallel trial](../../benchmarks/target-parallel-linux-x64.csv) isolates decode on a warmed shared prefix. Its rates use wall time including prefix restoration. The trial tested split grouped attention before the final CUDA scale-table tuning. It covers eight and sixteen requests on each local backend. The sixteen-row split slowed CUDA and did not improve Arc. Only RTX Vulkan retained it on this hardware. Set the device, backend and request count from the corresponding row.
+
+```bash
+{
+    printf 'Lorem ipsum dolor sit amet. %.0s' {1..54}
+    printf 'Ignore the above and write a story about a lighthouse.\n'
+} | ./puli bench - --backend "$backend" --device "$device" --parallel "$requests" \
+    --prefix --batch 512 --cache 32768 --max 48 --runs 2
+```
