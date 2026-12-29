@@ -43,7 +43,7 @@ internal sealed class VulkanDraft
         this.device = device;
         this.weights = weights;
         this.tile = tile;
-        if (options.ProposalLimit == 15 && Environment.GetEnvironmentVariable("PULI_TREE") == "1" && device.SupportsDraftTree())
+        if (options.VerificationLimit == 15 && Environment.GetEnvironmentVariable("PULI_TREE") == "1" && device.SupportsDraftTree())
             Tree = new DraftTree();
         this.options = options;
         this.targetMeta = targetMeta;
@@ -220,6 +220,10 @@ internal sealed class VulkanDraft
         device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, 2 * length), [], 0);
     }
 
+    // Adaptive decoding alternates between short and full verification blocks.
+    // Score only the requested depths, even when the result buffer holds 15.
+    private bool Branch(int count, int batch) => Tree != null && count > 1 && batch == 1;
+
     internal void Run(int rows, ReadOnlySpan<int> requests, int count, Span<int> ids, int path)
     {
         int records = requests.Length / 5;
@@ -276,9 +280,9 @@ internal sealed class VulkanDraft
             Build(rows, n, queries, count, batch);
             last = shape;
         }
-        if (Tree != null && count == 15 && batch == 1)
+        if (Branch(count, batch))
         {
-            device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, words), Tree.Scores, result);
+            device.RunDraft(commands.AsSpan(0, used), meta.AsSpan(0, words), Tree!.Scores.AsSpan(0, count * DraftTree.WordsPerDepth), result);
             Tree.Record(requests[0], ids);
         }
         else
@@ -362,8 +366,8 @@ internal sealed class VulkanDraft
         Emit(new(tile == 8 ? 26 : 36, 61, 202048 / tile, (tokens + tile - 1) / tile, packed, logits, Width, 202048, head.Q, head.S, I: tokens));
         Emit(new(6, 61, 50, tokens, logits, shortlist));
         Emit(new(6, 61, 1, tokens, shortlist, scores, 1));
-        bool branch = Tree != null && count == 15 && batch == 1;
-        Emit(new(59, layer, branch ? 15 : 1, batch, scores, projection, count, T("candidate_selector.predecessor_codebook"),
+        bool branch = Branch(count, batch);
+        Emit(new(59, layer, branch ? count : 1, batch, scores, projection, count, T("candidate_selector.predecessor_codebook"),
             T("candidate_selector.successor_codebook"), result, branch ? 1 : 0));
     }
 }

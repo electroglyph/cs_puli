@@ -5,34 +5,35 @@ namespace Puli;
 // increasing physical order, including the anchor and the current row.
 internal sealed class DraftTree
 {
-    internal const int Words = 15 * 272;
+    internal const int WordsPerDepth = 272, Words = 15 * WordsPerDepth;
     internal readonly int[] Scores = new int[Words];
     private readonly int[] parent = new int[16];
     private readonly int[] path = new int[16];
-    private int slot = -1;
+    private int slot = -1, depths;
 
     internal void Clear() => slot = -1;
     private float Logit(int depth, int pred, int rank) =>
-        BitConverter.Int32BitsToSingle(Scores[272 * depth + 16 + pred * 16 + rank]);
+        BitConverter.Int32BitsToSingle(Scores[WordsPerDepth * depth + 16 + pred * 16 + rank]);
 
     // Keep the ordinary chain available if the scheduler admits more work.
     internal void Record(int querySlot, Span<int> chain)
     {
         slot = querySlot;
+        depths = chain.Length;
         int pred = 0;
-        for (int depth = 0; depth < 15; depth++)
+        for (int depth = 0; depth < depths; depth++)
         {
             int best = 0;
             for (int i = 1; i < 16; i++)
                 if (Logit(depth, pred, i) > Logit(depth, pred, best)) best = i;
-            chain[depth] = Scores[272 * depth + best];
+            chain[depth] = Scores[WordsPerDepth * depth + best];
             pred = best;
         }
     }
 
     internal bool Prepare(Span<int> meta, int rows)
     {
-        if (slot < 0 || slot != meta[2]) return false;
+        if (slot < 0 || slot != meta[2] || rows > depths + 1) return false;
         // Allocate rows by cumulative confidence. A certain continuation
         // costs almost nothing. At ambiguous positions favor branching,
         // with a small extra cost for each departure from the best path.
@@ -60,7 +61,7 @@ internal sealed class DraftTree
                 if (queue[i].Cost < queue[best].Cost) best = i;
             var next = queue[best];
             queue[best] = queue[--size];
-            int token = Scores[272 * next.Depth + next.Rank];
+            int token = Scores[WordsPerDepth * next.Depth + next.Rank];
             if ((uint)token >= 202048) throw new InvalidDataException("Invalid tree proposal");
             parent[row] = next.Parent;
             path[row] = path[next.Parent] | (1 << row);

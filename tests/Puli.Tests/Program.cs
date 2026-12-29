@@ -42,8 +42,15 @@ Check(Marshal.SizeOf<Command>() == 52, "Native command layout");
     for (int row = 1; row < 16; row++)
         Check((treeMeta[4 * row + 2] & 65535) == 3 && treeMeta[4 * row + 2] >>> 16 == tree.Path(row),
             "Packed tree path");
+    // An adaptive contraction must ignore scores left by the wide step.
+    Array.Fill(chain, -1);
+    tree.Record(3, chain.AsSpan(0, 7));
+    Check(chain[6] == 1096 && chain[7] == -1, "Short linear fallback");
+    Check(!tree.Prepare(treeMeta, 16), "Reject stale wide scores");
+    for (int row = 0; row < 8; row++) treeMeta[4 * row + 2] = 3;
+    Check(tree.Prepare(treeMeta, 8) && tree.Child(treeMeta, 0, 1001, 8) == 2, "Short tree");
     tree.Clear();
-    Check(!tree.Prepare(treeMeta, 16), "Stale draft tree");
+    Check(!tree.Prepare(treeMeta, 8), "Stale draft tree");
 }
 var rng = new Random(52);
 foreach (int size in new[] { 4, 16, 128, 512, 6656, 19968 })
