@@ -1,8 +1,36 @@
 # Radeon 8060S tuning history
 
-For comparisons with the RTX 3090 Ti and Arc A770, use the [shared DFlash benchmarks](../README.md#parallel-dflash-requests). The experiments below use shorter outputs and a separate prompt mix to track changes between Radeon builds.
+For comparisons with the RTX 3090 Ti and Arc A770, use the [shared DFlash benchmarks](../README.md#parallel-dflash-requests). The cross-GPU tables use linear verification.
 
-## Scheduler performance
+## Launcher settings on the 11-prompt suite
+
+Both verifier runs used the [production scheduler benchmark](../tools/DraftProbe/README.md#production-scheduler-benchmark) with the same prompt order, output budgets, warmup and three passes. Prompt lookup and prefix caching were disabled. All 99 output sequences in the tree run matched the corresponding linear run, including the target-only controls. Rates are pooled generation tokens/sec.
+
+| Verification | Target only | Adaptive 7–15 | Fixed 15 |
+|---|---:|---:|---:|
+| [Linear](../benchmarks/dflash-suite-radeon-8060s.jsonl) | 25.9 | 52.3 | 52.7 |
+| [Tree](../benchmarks/radeon-8060s-tree-suite.jsonl) | 25.7 | 57.1 | 62.2 |
+
+The launcher keeps width 15 because it was fastest here. Run `./puli-fast --interactive --prefix --lookahead 0` to enable adaptive tree verification. When the width changes, the GPU returns scores only for the requested depths. The verifier ignores any remaining scores from the previous step.
+
+To reproduce the tree run, set the variables from the production scheduler benchmark and run these commands from the repository root.
+
+```sh
+PULI_TREE=1 dotnet "$probe" suite "$model" vulkan 0 "$draft" > "$out/tree.jsonl"
+python3 tools/DraftProbe/suite_summary.py "$out/tree.jsonl"
+```
+
+## Prefix and target-only trials
+
+The [cold prefix checks](../benchmarks/prefix-miss-radeon-8060s-linux-x64.csv) compare `cb28071` with `ced8e46`. Median time to the first token across five misses fell from 467 to 434 ms with DFlash and rose from 417 to 429 ms with the target alone. All output IDs matched.
+
+The [target-only trials](../benchmarks/target-parallel-linux-x64.csv) used a warmed prefix and 48 output tokens per request. Median wall throughput across two runs fell from 134.1 to 129.7 tokens/sec at eight requests and from 273.3 to 267.6 at sixteen.
+
+The scale conversion check repeated the [target-only command](../tools/DraftProbe/README.md#target-only-attention-comparison) with the same `ced8e46` runtime and changed only `rdna18.spv`. The [alternating runs](../benchmarks/radeon-8060s-scales.csv) used the new upload-time conversion, the `cb28071` shader twice, then upload-time conversion again, with two measured runs per launch. Median throughput favored upload-time conversion at eight requests (125.9 vs 124.3 tokens/sec) and sixteen (261.4 vs 259.4). These small differences do not explain the slowdown between full builds.
+
+## Earlier eight-prompt scheduler tests
+
+These earlier experiments used shorter outputs and a different prompt mix to track changes between Radeon builds.
 
 The launcher enables tree verification on RDNA. The drafter scores alternate continuations and the target checks up to 15 proposed tokens in one pass. Each branch sees only its own history. Only accepted rows enter the continuing sequence. Sampling and concurrent batches use linear verification. Set `PULI_TREE=0` to disable branching.
 

@@ -1,10 +1,13 @@
 #version 450
+#ifdef RDNA
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#endif
 // A 16-trit group straddles four base-3 bytes. The table after the upload
 // directory expands each byte into five 2-bit digits, least significant first.
 layout(local_size_x=128) in;
 layout(binding=0) readonly buffer Weights { uint W[]; };
 layout(binding=1) writeonly buffer Work { uint X[]; };
-layout(push_constant) uniform Args { uint a,b,c,d,warp; } p;
+layout(push_constant) uniform Args { uint a,b,c,d,warp,factors; } p;
 uint expand(uint i) {
     uint packed = W[p.a + i/4];
     return W[64 + ((packed >> (8*(i%4))) & 255)];
@@ -39,6 +42,12 @@ void tileHead(uint i){
 void main() {
     uint outWord = gl_GlobalInvocationID.x;
     if(p.d!=0){tileHead(outWord);return;}
+#ifdef RDNA
+    // Match the matrix shader's explicit FP16 conversion. packHalf2x16
+    // rounds differently on RADV for some scale/gain combinations.
+    if(p.factors!=0 && outWord<1024)
+        X[p.factors+outWord]=packFloat2x16(f16vec2(uintBitsToFloat(W[320+outWord])*0.5));
+#endif
     uint first = (outWord * 16) / 5;
     uint shift = (outWord % 5) * 2;
     uint low = expand(first) | (expand(first+1)<<10) | (expand(first+2)<<20);

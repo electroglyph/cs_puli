@@ -108,7 +108,7 @@ void main(){
                 B b;
 #ifdef TERNARY
                 uint q=D[codes/4+(group+j)*(width/4)+block*16+l][sub];
-                float16_t f=float16_t(uintBitsToFloat(W[320+scale*4+((gain>>(sub*2))&3)])*0.5);
+                f16vec2 f=unpackFloat2x16(W[W.length()-1024+scale*4+((gain>>(sub*2))&3)]);
 #elif OP==38
                 uvec2 raw=P[codes/2+col*(width/16)+tile];
                 uvec2 q=quadCodes(raw.x,raw.y);

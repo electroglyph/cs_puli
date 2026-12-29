@@ -7,4 +7,9 @@ export PULI_TREE="${PULI_TREE:-1}"
 if (( $# == 0 )); then
     set -- --interactive --prefix
 fi
-exec "$root/puli" chat "$@" --backend vulkan --profile stream --draft "$draft" --lookahead 15
+# Allow --lookahead 0 for adaptive drafting without passing duplicate flags.
+lookahead=(--lookahead 15)
+for arg in "$@"; do
+    if [[ "$arg" == --lookahead ]]; then lookahead=(); break; fi
+done
+exec "$root/puli" chat "$@" --backend vulkan --profile stream --draft "$draft" "${lookahead[@]}"

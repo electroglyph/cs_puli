@@ -134,8 +134,9 @@ struct Device {
     bool xe = false;
     bool rdna = false;
     std::filesystem::path shaderFile(uint op) const {
-        bool wave = rdna && (op >= Rdna80 || op == SplitGrouped32 || op == Grouped32 || op == Direct16 ||
-                             (op >= Trit32 && op <= KeyValue32) || op == Rotate32 || op == Trit32Wide ||
+        bool wave = rdna && (op >= Rdna80 || op == SplitGrouped32 || op == Grouped32 ||
+                             op == Direct16 || op == Convert || (op >= Trit32 && op <= KeyValue32) ||
+                             op == Rotate32 || op == Trit32Wide ||
                              op == DraftQ16 || op == DraftDense16 || op == DraftWide16);
         return shaderPath / ((wave ? "rdna" : "") + std::to_string(op) + ".spv");
     }
@@ -559,7 +560,10 @@ API const char *create(Device **out, int index, uint work, uint meta, uint rows,
 API uint64_t vulkan_available(Device *d) { return d->available(d->workHeap); }
 
 API const char *upload(Device *d, int layer, const void *data, uint bytes, uint cache) try {
-    d->allocate(d->weights[layer], bytes);
+    // A wave32 matrix uses a replicated FP16 scale pair for each gain.
+    // Keep the original FP32 factors for the single-row stripe kernel.
+    const uint factorBytes = layer < 52 && d->rdna ? 4096 : 0;
+    d->allocate(d->weights[layer], bytes + factorBytes);
     d->allocate(d->cache[layer], std::max(cache, 4u));
     for (uint pos = 0; pos < bytes;) {
         uint size = std::min(bytes - pos, uint(d->staging.size));
@@ -627,8 +631,11 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
         } else {
             for (uint i = 0; i < 6; i++, desc += 8) {
                 uint words = desc[1] * desc[2] / 16;
-                VkBufferCopy copy{0, 4ull * desc[0], 4ull * (words + (tiled ? 3 * words / 32 : 0))};
-                convert({desc[0], tiled ? desc[1] : 0, words}, 1, &copy);
+                uint end = words + (tiled ? 3 * words / 32 : 0);
+                // The first (query) projection leaves room in conversion scratch.
+                bool pack = i == 0 && factorBytes && tiled;
+                VkBufferCopy copies[] = {{0, 4ull * desc[0], 4ull * end}, {4ull * end, bytes, factorBytes}};
+                convert({desc[0], tiled ? desc[1] : 0, words, 0, 0, pack ? end : 0}, pack ? 2 : 1, copies);
             }
         }
         d->submit();
