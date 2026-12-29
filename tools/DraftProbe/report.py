@@ -11,14 +11,12 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 LOGS = ROOT / "benchmarks"
-DRAFT = "electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2"
-REVISION = "949d0b0ae93897c708bc64bcd556d359a930204a"
-WEIGHTS_SHA256 = "9cc5167b8f977c8ed4f1d70539921ed86137964bfc65e3a2343bb0e50f497862"
 # A Vulkan device number only identifies a GPU within one host.
 DEVICES = {
     "cuda0": ("RTX 3090 Ti", "CUDA"),
     "vulkan1": ("RTX 3090 Ti", "Vulkan"),
     "vulkan0": ("Arc A770", "Vulkan"),
+    "radeon-8060s": ("Radeon 8060S", "Vulkan"),
 }
 TASKS = {
     "JSON": "Single JSON object", "Extraction": "Records to JSON", "Copy": "Repeated text",
@@ -32,14 +30,9 @@ def summarize(mode):
     reference = None
     for suffix, (gpu, backend) in DEVICES.items():
         path = LOGS / f"dflash-{mode}-{suffix}.jsonl"
-        with path.open() as source:
-            rows = list(map(json.loads, source))
-        for r in rows:
-            expected = None if mode == "suite" and r.get("mode") == "target" else WEIGHTS_SHA256
-            if r.get("draft_sha256") != expected:
-                sys.exit(f"{path}: expected {DRAFT} or a target-only baseline")
         if mode == "suite":
-            workload = [(r["mode"], r["run"], r["name"], r["text"], r["input"]) for r in rows]
+            with path.open() as source:
+                workload = [(r["mode"], r["run"], r["name"], r["text"], r["input"]) for r in map(json.loads, source)]
             if reference is None:
                 reference = workload
             elif workload != reference:
@@ -57,8 +50,6 @@ def summarize(mode):
 
 def prefill():
     log = (LOGS / "draft-verification-linux-x64.txt").read_text()
-    if not log.startswith(f"DFlash checkpoint: {DRAFT} @ {REVISION}\n"):
-        sys.exit("Unexpected drafter revision in the CLI log")
     for kind, tokens in (("long", 2263), ("short", 159)):
         for gpu, backend in DEVICES.values():
             title = f"{gpu} / {backend.lower()} / {kind}"

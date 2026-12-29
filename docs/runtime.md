@@ -28,10 +28,10 @@ The engine checks the proposed sequence with a causal forward pass. It emits onl
 
 ## DFlash-2 decoding
 
-Pass a local assistant directory with `--draft` or `EngineOptions(..., DraftPath: path)`. The worker accepts the original BF16 Muse-Glimmer 1.5 30B assistant and the [Puli INT4 G64 v2 checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2). Use the same target pack as ordinary generation.
+Pass a local assistant directory with `--draft` or `EngineOptions(..., DraftPath: path)`. The worker accepts the original BF16 Muse-Glimmer 1.5 30B assistant and the [Puli INT4 G64 checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Use the same target pack as ordinary generation.
 
 ```sh
-draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2"
+draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
 ./puli chat 'Write a story about a lighthouse.' --draft "$draft" --profile stream
 ./puli bench 'Explain gravity in one sentence.' --draft "$draft" --prefix --runs 3
 ```
@@ -40,7 +40,7 @@ DFlash starts with six proposals on CUDA and seven on Vulkan. With one active re
 
 The CLI reports accepted and proposed tokens plus the number of blocks supplied by history. Read `DraftLookupBlocks` on the engine for the latter. A history match skips the assistant's query block and vocabulary projection. The worker still updates its KV cache with verified rows so it can resume on the next miss. In a mixed batch, prompt chunks and lookup blocks update history while the other slots request proposals. Native Vulkan batches prefix restores and gathers the non-anchor rows during the final RMS normalization. Deploy the managed assembly and `dflash.py` together. The worker checks protocol version 2 at startup.
 
-On Vulkan the INT4 G64 v2 drafter runs directly on the target GPU when the register layout probe passes for 8×8 or 16×16 cooperative matrices. The CLI prints `Native Vulkan DFlash-2 INT4 G64`. This path requires neither Python nor CUDA. It reuses the target embedding and output head, keeps residuals and draft KV on the GPU and reads back the proposed IDs. Allow about 1.67 GiB for draft weights plus temporary workspace and 20 KiB per draft KV row. History uses the smaller of the shared cache capacity and 2,048 rows per slot. Proposals add 16 rows per slot, and prefix reuse adds one batch of rows. Rebuild and deploy the Vulkan library together with all the shaders.
+On Vulkan the INT4 G64 drafter runs directly on the target GPU when the register layout probe passes for 8×8 or 16×16 cooperative matrices. The CLI prints `Native Vulkan DFlash-2 INT4 G64`. This path requires neither Python nor CUDA. It reuses the target embedding and output head, keeps residuals and draft KV on the GPU and reads back the proposed IDs. Allow about 1.67 GiB for draft weights plus temporary workspace and 20 KiB per draft KV row. History uses the smaller of the shared cache capacity and 2,048 rows per slot. Proposals add 16 rows per slot, and prefix reuse adds one batch of rows. Rebuild and deploy the Vulkan library together with all the shaders.
 
 ```sh
 ./puli bench 'Write a story about a lighthouse.' --backend vulkan --device 0 --draft "$draft" --runs 3

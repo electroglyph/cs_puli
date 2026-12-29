@@ -1,40 +1,40 @@
-DFlash checkpoint: electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2 @ 949d0b0ae93897c708bc64bcd556d359a930204a
+DFlash checkpoint: electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64 @ 754662d2bdbd0ae561fa8602b3f3b250dbbffee8
 
 RTX 3090 Ti / cuda / long
-Cuda device 0, 2263 input tokens, loaded in 3.85s
+Cuda device 0, 2263 input tokens, loaded in 3.79s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.298,55.70,1223.35,0.00,20.35,28.93
-2,1,128,2.277,56.20,1225.86,0.00,20.20,28.94
-3,1,128,2.281,56.11,1229.45,0.00,20.27,28.94
-Accepted 228 of 966 proposed tokens.
+1,1,128,2.321,55.15,1221.80,0.00,20.23,29.09
+2,1,128,2.305,55.53,1225.21,0.00,20.28,29.06
+3,1,128,2.306,55.51,1227.50,0.00,20.15,28.90
+Accepted 225 of 1011 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
 RTX 3090 Ti / cuda / short
 Cuda device 0, 159 input tokens, loaded in 3.84s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,1.274,100.44,92.46,0.00,22.40,29.09
-2,1,128,1.235,103.62,92.30,0.00,19.29,25.33
-3,1,128,1.238,103.42,93.71,0.00,19.32,25.57
-Accepted 204 of 1071 proposed tokens.
+1,1,128,1.305,98.10,92.37,0.00,21.75,29.07
+2,1,128,1.271,100.74,92.05,0.00,19.26,25.28
+3,1,128,1.276,100.34,94.61,0.00,19.30,25.60
+Accepted 198 of 1107 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
 RTX 3090 Ti / cuda / chat
-Cuda device 0, 159 input tokens, loaded in 3.87s
-Accepted 68 of 357 proposed tokens.
+Cuda device 0, 159 input tokens, loaded in 3.78s
+Accepted 66 of 369 proposed tokens.
 Verified history supplied 0 proposal blocks.
-128 generated, first token 0.098s, decode 105.35 tokens/s
+128 generated, first token 0.099s, decode 103.80 tokens/s
 
 RTX 3090 Ti / vulkan / long
 Vulkan 1: NVIDIA GeForce RTX 3090 Ti
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 1, 2263 input tokens, loaded in 2.66s
+Vulkan device 1, 2263 input tokens, loaded in 2.56s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.443,52.40,1207.06,0.00,25.49,35.14
-2,1,128,2.414,53.03,1245.27,0.00,23.74,25.63
-3,1,128,2.406,53.21,1214.98,0.00,23.86,25.09
-Accepted 228 of 1101 proposed tokens.
+1,1,128,2.428,52.72,1186.07,0.00,24.01,24.53
+2,1,128,2.408,53.16,1188.53,0.00,23.90,24.78
+3,1,128,2.509,51.01,1211.30,0.00,25.94,28.57
+Accepted 219 of 1164 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
 RTX 3090 Ti / vulkan / short
@@ -42,11 +42,11 @@ Vulkan 1: NVIDIA GeForce RTX 3090 Ti
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 1, 159 input tokens, loaded in 2.65s
+Vulkan device 1, 159 input tokens, loaded in 2.56s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,1.402,91.32,87.43,0.00,23.67,29.33
-2,1,128,1.409,90.84,85.63,0.00,23.96,25.18
-3,1,128,1.487,86.05,188.58,0.00,23.96,24.13
+1,1,128,1.389,92.15,87.94,0.00,23.11,24.60
+2,1,128,1.389,92.19,87.13,0.00,23.30,25.10
+3,1,128,1.371,93.39,88.33,0.00,22.29,23.42
 Accepted 201 of 1248 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -55,22 +55,22 @@ Vulkan 1: NVIDIA GeForce RTX 3090 Ti
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 1, 159 input tokens, loaded in 2.66s
+Vulkan device 1, 159 input tokens, loaded in 2.57s
 Accepted 67 of 416 proposed tokens.
 Verified history supplied 0 proposal blocks.
-128 generated, first token 0.093s, decode 96.89 tokens/s
+128 generated, first token 0.094s, decode 96.61 tokens/s
 
 Arc A770 / vulkan / long
 Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
 FP16 subgroups on, matrix tile 8
 Register matrix path 19
 Native Vulkan DFlash-2 INT4 G64, matrix tile 8
-Vulkan device 0, 2263 input tokens, loaded in 2.97s
+Vulkan device 0, 2263 input tokens, loaded in 2.81s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,5.477,23.37,3307.48,0.00,42.16,57.46
-2,1,128,5.474,23.38,3307.76,0.00,42.30,56.68
-3,1,128,5.477,23.37,3310.72,0.00,42.24,57.67
-Accepted 228 of 1101 proposed tokens.
+1,1,128,5.400,23.70,3205.53,0.00,40.96,55.86
+2,1,128,5.398,23.71,3204.49,0.00,40.99,56.32
+3,1,128,5.400,23.70,3203.98,0.00,41.06,56.38
+Accepted 222 of 1143 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
 Arc A770 / vulkan / short
@@ -78,11 +78,11 @@ Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
 FP16 subgroups on, matrix tile 8
 Register matrix path 19
 Native Vulkan DFlash-2 INT4 G64, matrix tile 8
-Vulkan device 0, 159 input tokens, loaded in 2.86s
+Vulkan device 0, 159 input tokens, loaded in 3.08s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.603,49.17,240.64,0.01,42.34,45.68
-2,1,128,2.643,48.43,241.82,0.00,41.25,46.63
-3,1,128,2.587,49.48,237.69,0.00,40.89,46.89
+1,1,128,2.460,52.03,220.31,0.00,37.50,44.28
+2,1,128,2.457,52.09,220.80,0.00,37.41,44.01
+3,1,128,2.454,52.16,219.90,0.00,37.39,43.58
 Accepted 201 of 1248 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -91,7 +91,43 @@ Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
 FP16 subgroups on, matrix tile 8
 Register matrix path 19
 Native Vulkan DFlash-2 INT4 G64, matrix tile 8
-Vulkan device 0, 159 input tokens, loaded in 2.92s
+Vulkan device 0, 159 input tokens, loaded in 2.76s
 Accepted 67 of 416 proposed tokens.
 Verified history supplied 0 proposal blocks.
-128 generated, first token 0.259s, decode 55.10 tokens/s
+128 generated, first token 0.237s, decode 56.54 tokens/s
+
+Radeon 8060S / vulkan / long
+Vulkan 0: AMD Radeon 8060S Graphics (RADV STRIX_HALO)
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 0, 2263 input tokens, loaded in 2.09s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,9.276,13.80,5015.48,0.01,79.79,81.73
+2,1,128,9.279,13.80,5028.04,0.00,79.99,80.56
+3,1,128,9.333,13.71,5027.82,0.00,80.81,86.49
+Accepted 216 of 1113 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+Radeon 8060S / vulkan / short
+Vulkan 0: AMD Radeon 8060S Graphics (RADV STRIX_HALO)
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 0, 159 input tokens, loaded in 2.15s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,5.018,25.51,391.22,0.02,80.55,86.22
+2,1,128,4.955,25.83,380.96,0.00,78.05,80.91
+3,1,128,4.972,25.74,364.72,0.00,79.38,81.77
+Accepted 201 of 1200 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+Radeon 8060S / vulkan / chat
+Vulkan 0: AMD Radeon 8060S Graphics (RADV STRIX_HALO)
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 0, 159 input tokens, loaded in 2.15s
+Accepted 67 of 400 proposed tokens.
+Verified history supplied 0 proposal blocks.
+128 generated, first token 0.422s, decode 26.74 tokens/s

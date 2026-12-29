@@ -1,109 +1,145 @@
 gpu,backend,device,task,mode,width,prefill_tok_s,generation_tok_s,speedup,accepted,proposed,acceptance_pct,exact,runs
-RTX 3090 Ti,Cuda,0,JSON,target,0,1593.2,84.2,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,JSON,default,6,1605.4,336.6,4.00,135,216,62.5,3,3
-RTX 3090 Ti,Cuda,0,JSON,wide,15,1605.2,368.9,4.38,138,225,61.3,3,3
-RTX 3090 Ti,Cuda,0,Copy,target,0,1639.3,85.6,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Copy,default,6,1635.7,437.9,5.12,432,537,80.4,3,3
-RTX 3090 Ti,Cuda,0,Copy,wide,15,1625.4,432.1,5.05,435,600,72.5,3,3
-RTX 3090 Ti,Cuda,0,Python,target,0,1556.2,85.7,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Python,default,6,1547.1,187.1,2.18,282,735,38.4,3,3
-RTX 3090 Ti,Cuda,0,Python,wide,15,1554.8,167.3,1.95,294,1284,22.9,3,3
-RTX 3090 Ti,Cuda,0,Translation,target,0,1564.8,84.1,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Translation,default,6,1551.8,245.9,2.92,123,243,50.6,3,3
-RTX 3090 Ti,Cuda,0,Translation,wide,15,1538.5,204.7,2.43,123,405,30.4,3,3
-RTX 3090 Ti,Cuda,0,SQL,target,0,1589.0,85.7,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,SQL,default,6,1565.8,194.7,2.27,285,699,40.8,3,3
-RTX 3090 Ti,Cuda,0,SQL,wide,15,1576.7,159.4,1.86,288,1338,21.5,3,3
-RTX 3090 Ti,Cuda,0,Math,target,0,1603.1,85.7,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Math,default,6,1589.9,211.5,2.47,297,693,42.9,3,3
-RTX 3090 Ti,Cuda,0,Math,wide,15,1599.5,202.8,2.37,309,963,32.1,3,3
-RTX 3090 Ti,Cuda,0,Fact,target,0,1537.4,84.5,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Fact,default,6,1547.2,188.3,2.23,147,396,37.1,3,3
-RTX 3090 Ti,Cuda,0,Fact,wide,15,1538.7,201.7,2.39,159,540,29.4,3,3
-RTX 3090 Ti,Cuda,0,Explanation,target,0,1548.7,85.8,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Explanation,default,6,1521.1,128.1,1.49,231,984,23.5,3,3
-RTX 3090 Ti,Cuda,0,Explanation,wide,15,1529.2,100.0,1.17,234,2010,11.6,3,3
-RTX 3090 Ti,Cuda,0,Description,target,0,1553.5,85.7,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Description,default,6,1537.4,118.4,1.38,216,1029,21.0,3,3
-RTX 3090 Ti,Cuda,0,Description,wide,15,1542.6,90.1,1.05,216,2268,9.5,3,3
-RTX 3090 Ti,Cuda,0,Story,target,0,1690.8,85.7,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Story,default,6,1696.1,113.0,1.32,207,1053,19.7,3,3
-RTX 3090 Ti,Cuda,0,Story,wide,15,1696.0,84.9,0.99,207,2424,8.5,3,3
-RTX 3090 Ti,Cuda,0,Extraction,target,0,1735.3,85.4,1.00,0,0,,3,3
-RTX 3090 Ti,Cuda,0,Extraction,default,6,1742.5,354.9,4.16,336,504,66.7,3,3
-RTX 3090 Ti,Cuda,0,Extraction,wide,15,1734.0,369.7,4.33,342,543,63.0,3,3
-RTX 3090 Ti,Cuda,0,Pooled,target,0,1604.0,85.5,1.00,0,0,,33,33
-RTX 3090 Ti,Cuda,0,Pooled,default,6,1595.6,185.2,2.17,2691,7089,38.0,33,33
-RTX 3090 Ti,Cuda,0,Pooled,wide,15,1595.8,155.9,1.82,2745,12600,21.8,33,33
-RTX 3090 Ti,Vulkan,1,JSON,target,0,1595.5,82.0,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,JSON,default,7,1640.3,424.2,5.17,138,201,68.7,3,3
-RTX 3090 Ti,Vulkan,1,JSON,wide,15,1637.2,430.0,5.24,138,225,61.3,3,3
-RTX 3090 Ti,Vulkan,1,Copy,target,0,1637.6,83.4,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Copy,default,7,1662.0,496.0,5.94,435,528,82.4,3,3
-RTX 3090 Ti,Vulkan,1,Copy,wide,15,1684.1,491.1,5.88,435,600,72.5,3,3
-RTX 3090 Ti,Vulkan,1,Python,target,0,1525.7,83.6,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Python,default,7,1566.4,185.4,2.22,288,732,39.3,3,3
-RTX 3090 Ti,Vulkan,1,Python,wide,15,1571.6,188.2,2.25,294,1284,22.9,3,3
-RTX 3090 Ti,Vulkan,1,Translation,target,0,1532.7,81.8,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Translation,default,7,1593.6,243.0,2.97,123,261,47.1,3,3
-RTX 3090 Ti,Vulkan,1,Translation,wide,15,1594.2,236.5,2.89,123,405,30.4,3,3
-RTX 3090 Ti,Vulkan,1,SQL,target,0,1590.9,83.6,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,SQL,default,7,1588.7,181.6,2.17,285,771,37.0,3,3
-RTX 3090 Ti,Vulkan,1,SQL,wide,15,1581.3,179.7,2.15,288,1338,21.5,3,3
-RTX 3090 Ti,Vulkan,1,Math,target,0,1600.8,83.6,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Math,default,7,1651.6,204.2,2.44,297,723,41.1,3,3
-RTX 3090 Ti,Vulkan,1,Math,wide,15,1646.2,231.6,2.77,309,963,32.1,3,3
-RTX 3090 Ti,Vulkan,1,Fact,target,0,1514.9,82.4,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Fact,default,7,1554.7,170.3,2.07,144,453,31.8,3,3
-RTX 3090 Ti,Vulkan,1,Fact,wide,15,1547.1,230.3,2.79,159,540,29.4,3,3
-RTX 3090 Ti,Vulkan,1,Explanation,target,0,1569.4,83.6,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Explanation,default,7,1549.3,114.1,1.36,228,1134,20.1,3,3
-RTX 3090 Ti,Vulkan,1,Explanation,wide,15,1575.2,111.5,1.33,231,2055,11.2,3,3
-RTX 3090 Ti,Vulkan,1,Description,target,0,1538.4,83.5,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Description,default,7,1570.8,99.5,1.19,204,1230,16.6,3,3
-RTX 3090 Ti,Vulkan,1,Description,wide,15,1562.3,98.1,1.17,210,2358,8.9,3,3
-RTX 3090 Ti,Vulkan,1,Story,target,0,1713.2,83.6,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Story,default,7,1766.8,98.1,1.17,201,1248,16.1,3,3
-RTX 3090 Ti,Vulkan,1,Story,wide,15,1734.4,99.1,1.18,213,2334,9.1,3,3
-RTX 3090 Ti,Vulkan,1,Extraction,target,0,1683.1,83.4,1.00,0,0,,3,3
-RTX 3090 Ti,Vulkan,1,Extraction,default,7,1757.2,393.2,4.72,339,492,68.9,3,3
-RTX 3090 Ti,Vulkan,1,Extraction,wide,15,1718.2,418.1,5.02,342,543,63.0,3,3
-RTX 3090 Ti,Vulkan,1,Pooled,target,0,1597.9,83.3,1.00,0,0,,33,33
-RTX 3090 Ti,Vulkan,1,Pooled,default,7,804.0,171.9,2.06,2682,7773,34.5,33,33
-RTX 3090 Ti,Vulkan,1,Pooled,wide,15,1620.3,175.8,2.11,2742,12645,21.7,33,33
-Arc A770,Vulkan,0,JSON,target,0,695.1,40.4,1.00,0,0,,3,3
-Arc A770,Vulkan,0,JSON,default,7,690.7,221.7,5.49,138,201,68.7,3,3
-Arc A770,Vulkan,0,JSON,wide,15,688.9,215.8,5.34,138,225,61.3,3,3
-Arc A770,Vulkan,0,Copy,target,0,713.5,40.9,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Copy,default,7,707.4,258.1,6.31,435,528,82.4,3,3
-Arc A770,Vulkan,0,Copy,wide,15,711.4,247.4,6.05,435,600,72.5,3,3
-Arc A770,Vulkan,0,Python,target,0,673.0,41.1,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Python,default,7,673.0,104.1,2.53,288,732,39.3,3,3
-Arc A770,Vulkan,0,Python,wide,15,672.4,95.7,2.33,294,1284,22.9,3,3
-Arc A770,Vulkan,0,Translation,target,0,668.9,40.4,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Translation,default,7,666.7,132.6,3.29,123,261,47.1,3,3
-Arc A770,Vulkan,0,Translation,wide,15,668.2,118.8,2.94,123,405,30.4,3,3
-Arc A770,Vulkan,0,SQL,target,0,682.1,41.0,1.00,0,0,,3,3
-Arc A770,Vulkan,0,SQL,default,7,680.2,101.0,2.46,285,771,37.0,3,3
-Arc A770,Vulkan,0,SQL,wide,15,680.1,91.0,2.22,288,1338,21.5,3,3
-Arc A770,Vulkan,0,Math,target,0,694.8,41.1,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Math,default,7,688.4,110.4,2.69,297,723,41.1,3,3
-Arc A770,Vulkan,0,Math,wide,15,690.7,115.9,2.82,309,963,32.1,3,3
-Arc A770,Vulkan,0,Fact,target,0,663.8,40.6,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Fact,default,7,661.3,92.7,2.28,144,453,31.8,3,3
-Arc A770,Vulkan,0,Fact,wide,15,661.8,116.6,2.87,159,540,29.4,3,3
-Arc A770,Vulkan,0,Explanation,target,0,661.5,40.9,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Explanation,default,7,659.8,64.1,1.57,228,1134,20.1,3,3
-Arc A770,Vulkan,0,Explanation,wide,15,657.3,55.5,1.36,231,2055,11.2,3,3
-Arc A770,Vulkan,0,Description,target,0,642.0,41.0,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Description,default,7,666.2,56.3,1.37,204,1230,16.6,3,3
-Arc A770,Vulkan,0,Description,wide,15,665.1,48.8,1.19,210,2358,8.9,3,3
-Arc A770,Vulkan,0,Story,target,0,700.1,40.9,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Story,default,7,696.0,55.3,1.35,201,1248,16.1,3,3
-Arc A770,Vulkan,0,Story,wide,15,699.3,49.8,1.22,213,2334,9.1,3,3
-Arc A770,Vulkan,0,Extraction,target,0,696.2,40.8,1.00,0,0,,3,3
-Arc A770,Vulkan,0,Extraction,default,7,696.3,206.3,5.06,339,492,68.9,3,3
-Arc A770,Vulkan,0,Extraction,wide,15,697.3,211.5,5.19,342,543,63.0,3,3
-Arc A770,Vulkan,0,Pooled,target,0,680.6,40.9,1.00,0,0,,33,33
-Arc A770,Vulkan,0,Pooled,default,7,680.4,95.4,2.33,2682,7773,34.5,33,33
-Arc A770,Vulkan,0,Pooled,wide,15,680.6,88.4,2.16,2742,12645,21.7,33,33
+RTX 3090 Ti,Cuda,0,JSON,target,0,1600.1,84.1,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,JSON,default,6,1600.6,337.0,4.01,135,216,62.5,3,3
+RTX 3090 Ti,Cuda,0,JSON,wide,15,1598.0,368.3,4.38,138,225,61.3,3,3
+RTX 3090 Ti,Cuda,0,Copy,target,0,1642.2,85.4,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Copy,default,6,1626.4,437.9,5.13,432,537,80.4,3,3
+RTX 3090 Ti,Cuda,0,Copy,wide,15,1624.9,431.4,5.05,435,600,72.5,3,3
+RTX 3090 Ti,Cuda,0,Python,target,0,1549.1,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Python,default,6,1555.3,177.5,2.07,273,726,37.6,3,3
+RTX 3090 Ti,Cuda,0,Python,wide,15,1556.7,153.9,1.80,285,1380,20.7,3,3
+RTX 3090 Ti,Cuda,0,Translation,target,0,1546.1,84.0,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Translation,default,6,1547.6,271.9,3.24,126,225,56.0,3,3
+RTX 3090 Ti,Cuda,0,Translation,wide,15,1547.7,204.4,2.43,123,405,30.4,3,3
+RTX 3090 Ti,Cuda,0,SQL,target,0,1585.5,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,SQL,default,6,1565.0,187.7,2.19,279,681,41.0,3,3
+RTX 3090 Ti,Cuda,0,SQL,wide,15,1566.3,159.0,1.86,288,1338,21.5,3,3
+RTX 3090 Ti,Cuda,0,Math,target,0,1594.4,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Math,default,6,1580.2,225.7,2.64,303,672,45.1,3,3
+RTX 3090 Ti,Cuda,0,Math,wide,15,1595.6,211.1,2.47,312,972,32.1,3,3
+RTX 3090 Ti,Cuda,0,Fact,target,0,1532.7,84.4,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Fact,default,6,1543.0,212.4,2.52,153,360,42.5,3,3
+RTX 3090 Ti,Cuda,0,Fact,wide,15,1531.8,186.0,2.20,156,585,26.7,3,3
+RTX 3090 Ti,Cuda,0,Explanation,target,0,1544.9,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Explanation,default,6,1521.2,128.4,1.50,231,984,23.5,3,3
+RTX 3090 Ti,Cuda,0,Explanation,wide,15,1526.8,96.1,1.12,228,2100,10.9,3,3
+RTX 3090 Ti,Cuda,0,Description,target,0,1544.5,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Description,default,6,1534.0,120.9,1.41,219,1011,21.7,3,3
+RTX 3090 Ti,Cuda,0,Description,wide,15,1543.8,86.5,1.01,210,2352,8.9,3,3
+RTX 3090 Ti,Cuda,0,Story,target,0,1684.6,85.6,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Story,default,6,1683.4,107.6,1.26,198,1107,17.9,3,3
+RTX 3090 Ti,Cuda,0,Story,wide,15,1691.7,86.8,1.01,210,2376,8.8,3,3
+RTX 3090 Ti,Cuda,0,Extraction,target,0,1735.5,85.4,1.00,0,0,,3,3
+RTX 3090 Ti,Cuda,0,Extraction,default,6,1740.8,333.7,3.91,333,516,64.5,3,3
+RTX 3090 Ti,Cuda,0,Extraction,wide,15,1729.6,341.6,4.00,339,603,56.2,3,3
+RTX 3090 Ti,Cuda,0,Pooled,target,0,1600.6,85.4,1.00,0,0,,33,33
+RTX 3090 Ti,Cuda,0,Pooled,default,6,1592.1,184.8,2.16,2682,7035,38.1,33,33
+RTX 3090 Ti,Cuda,0,Pooled,wide,15,1594.7,152.4,1.79,2724,12936,21.1,33,33
+RTX 3090 Ti,Vulkan,1,JSON,target,0,1603.7,81.8,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,JSON,default,7,1610.5,433.7,5.30,138,201,68.7,3,3
+RTX 3090 Ti,Vulkan,1,JSON,wide,15,1638.0,425.6,5.20,138,225,61.3,3,3
+RTX 3090 Ti,Vulkan,1,Copy,target,0,1666.6,83.0,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Copy,default,7,1622.8,494.2,5.95,435,528,82.4,3,3
+RTX 3090 Ti,Vulkan,1,Copy,wide,15,1686.1,495.5,5.97,435,600,72.5,3,3
+RTX 3090 Ti,Vulkan,1,Python,target,0,1544.8,83.3,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Python,default,7,1568.9,175.2,2.10,282,753,37.5,3,3
+RTX 3090 Ti,Vulkan,1,Python,wide,15,1588.5,175.9,2.11,285,1380,20.7,3,3
+RTX 3090 Ti,Vulkan,1,Translation,target,0,1541.8,81.6,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Translation,default,7,1580.9,240.0,2.94,123,285,43.2,3,3
+RTX 3090 Ti,Vulkan,1,Translation,wide,15,1618.6,263.7,3.23,126,360,35.0,3,3
+RTX 3090 Ti,Vulkan,1,SQL,target,0,1585.2,83.3,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,SQL,default,7,1586.2,180.7,2.17,285,771,37.0,3,3
+RTX 3090 Ti,Vulkan,1,SQL,wide,15,1629.6,176.6,2.12,285,1383,20.6,3,3
+RTX 3090 Ti,Vulkan,1,Math,target,0,1605.1,83.2,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Math,default,7,1620.7,210.3,2.53,300,720,41.7,3,3
+RTX 3090 Ti,Vulkan,1,Math,wide,15,1660.2,230.3,2.77,309,1005,30.7,3,3
+RTX 3090 Ti,Vulkan,1,Fact,target,0,1538.2,82.2,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Fact,default,7,1539.0,204.6,2.49,153,390,39.2,3,3
+RTX 3090 Ti,Vulkan,1,Fact,wide,15,1567.5,255.3,3.11,162,495,32.7,3,3
+RTX 3090 Ti,Vulkan,1,Explanation,target,0,1554.6,83.3,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Explanation,default,7,1535.8,115.4,1.39,231,1113,20.8,3,3
+RTX 3090 Ti,Vulkan,1,Explanation,wide,15,1558.3,109.8,1.32,228,2100,10.9,3,3
+RTX 3090 Ti,Vulkan,1,Description,target,0,1549.4,83.3,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Description,default,7,1558.2,104.1,1.25,213,1191,17.9,3,3
+RTX 3090 Ti,Vulkan,1,Description,wide,15,1547.9,100.6,1.21,213,2307,9.2,3,3
+RTX 3090 Ti,Vulkan,1,Story,target,0,1712.0,83.3,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Story,default,7,1748.3,97.2,1.17,201,1248,16.1,3,3
+RTX 3090 Ti,Vulkan,1,Story,wide,15,1763.2,98.7,1.18,210,2376,8.8,3,3
+RTX 3090 Ti,Vulkan,1,Extraction,target,0,1694.1,82.8,1.00,0,0,,3,3
+RTX 3090 Ti,Vulkan,1,Extraction,default,7,1737.9,392.4,4.74,339,498,68.1,3,3
+RTX 3090 Ti,Vulkan,1,Extraction,wide,15,1754.0,390.9,4.72,339,603,56.2,3,3
+RTX 3090 Ti,Vulkan,1,Pooled,target,0,1603.1,83.0,1.00,0,0,,33,33
+RTX 3090 Ti,Vulkan,1,Pooled,default,7,800.6,174.2,2.10,2700,7698,35.1,33,33
+RTX 3090 Ti,Vulkan,1,Pooled,wide,15,1637.0,175.1,2.11,2730,12834,21.3,33,33
+Arc A770,Vulkan,0,JSON,target,0,719.0,41.2,1.00,0,0,,3,3
+Arc A770,Vulkan,0,JSON,default,7,717.2,229.2,5.56,138,201,68.7,3,3
+Arc A770,Vulkan,0,JSON,wide,15,718.2,221.8,5.38,138,225,61.3,3,3
+Arc A770,Vulkan,0,Copy,target,0,738.8,41.8,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Copy,default,7,732.1,264.2,6.32,435,528,82.4,3,3
+Arc A770,Vulkan,0,Copy,wide,15,733.0,254.3,6.08,435,600,72.5,3,3
+Arc A770,Vulkan,0,Python,target,0,699.0,41.9,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Python,default,7,692.4,101.6,2.42,282,753,37.5,3,3
+Arc A770,Vulkan,0,Python,wide,15,696.5,90.4,2.16,285,1380,20.7,3,3
+Arc A770,Vulkan,0,Translation,target,0,693.0,41.2,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Translation,default,7,692.9,133.4,3.24,123,285,43.2,3,3
+Arc A770,Vulkan,0,Translation,wide,15,694.3,137.2,3.33,126,360,35.0,3,3
+Arc A770,Vulkan,0,SQL,target,0,706.3,41.9,1.00,0,0,,3,3
+Arc A770,Vulkan,0,SQL,default,7,703.6,103.7,2.47,285,771,37.0,3,3
+Arc A770,Vulkan,0,SQL,wide,15,705.2,90.4,2.16,285,1383,20.6,3,3
+Arc A770,Vulkan,0,Math,target,0,719.0,41.9,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Math,default,7,718.0,118.7,2.84,300,720,41.7,3,3
+Arc A770,Vulkan,0,Math,wide,15,718.3,118.2,2.82,309,1005,30.7,3,3
+Arc A770,Vulkan,0,Fact,target,0,686.3,41.3,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Fact,default,7,684.7,115.7,2.80,153,390,39.2,3,3
+Arc A770,Vulkan,0,Fact,wide,15,684.5,130.5,3.16,162,495,32.7,3,3
+Arc A770,Vulkan,0,Explanation,target,0,684.9,41.9,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Explanation,default,7,680.1,67.1,1.60,231,1113,20.8,3,3
+Arc A770,Vulkan,0,Explanation,wide,15,684.4,56.3,1.34,228,2100,10.9,3,3
+Arc A770,Vulkan,0,Description,target,0,690.5,41.9,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Description,default,7,688.6,60.6,1.45,213,1191,17.9,3,3
+Arc A770,Vulkan,0,Description,wide,15,688.8,51.5,1.23,213,2307,9.2,3,3
+Arc A770,Vulkan,0,Story,target,0,721.8,42.0,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Story,default,7,723.0,56.6,1.35,201,1248,16.1,3,3
+Arc A770,Vulkan,0,Story,wide,15,723.0,50.6,1.21,210,2376,8.8,3,3
+Arc A770,Vulkan,0,Extraction,target,0,724.8,41.7,1.00,0,0,,3,3
+Arc A770,Vulkan,0,Extraction,default,7,724.1,211.9,5.09,339,498,68.1,3,3
+Arc A770,Vulkan,0,Extraction,wide,15,722.7,201.5,4.84,339,603,56.2,3,3
+Arc A770,Vulkan,0,Pooled,target,0,707.9,41.8,1.00,0,0,,33,33
+Arc A770,Vulkan,0,Pooled,default,7,705.5,99.9,2.39,2700,7698,35.1,33,33
+Arc A770,Vulkan,0,Pooled,wide,15,706.1,90.1,2.16,2730,12834,21.3,33,33
+Radeon 8060S,Vulkan,0,JSON,target,0,394.7,25.4,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,JSON,default,7,392.7,93.3,3.68,132,147,89.8,3,3
+Radeon 8060S,Vulkan,0,JSON,wide,15,387.4,127.8,5.04,138,225,61.3,3,3
+Radeon 8060S,Vulkan,0,Copy,target,0,419.7,26.0,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Copy,default,7,422.5,91.5,3.53,408,477,85.5,3,3
+Radeon 8060S,Vulkan,0,Copy,wide,15,412.9,147.3,5.68,435,600,72.5,3,3
+Radeon 8060S,Vulkan,0,Python,target,0,374.0,26.0,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Python,default,7,372.8,48.7,1.87,276,699,39.5,3,3
+Radeon 8060S,Vulkan,0,Python,wide,15,372.4,52.9,2.03,285,1380,20.7,3,3
+Radeon 8060S,Vulkan,0,Translation,target,0,392.8,25.4,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Translation,default,7,389.0,64.6,2.54,120,210,57.1,3,3
+Radeon 8060S,Vulkan,0,Translation,wide,15,390.2,79.1,3.11,126,360,35.0,3,3
+Radeon 8060S,Vulkan,0,SQL,target,0,397.8,26.0,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,SQL,default,7,395.3,51.2,1.97,282,681,41.4,3,3
+Radeon 8060S,Vulkan,0,SQL,wide,15,396.1,52.8,2.03,285,1383,20.6,3,3
+Radeon 8060S,Vulkan,0,Math,target,0,384.9,25.9,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Math,default,7,400.3,58.1,2.24,294,594,49.5,3,3
+Radeon 8060S,Vulkan,0,Math,wide,15,393.5,69.3,2.67,309,1005,30.7,3,3
+Radeon 8060S,Vulkan,0,Fact,target,0,377.4,25.5,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Fact,default,7,369.3,53.1,2.08,147,336,43.8,3,3
+Radeon 8060S,Vulkan,0,Fact,wide,15,361.2,75.6,2.96,162,495,32.7,3,3
+Radeon 8060S,Vulkan,0,Explanation,target,0,386.7,26.0,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Explanation,default,7,379.5,33.8,1.30,231,1017,22.7,3,3
+Radeon 8060S,Vulkan,0,Explanation,wide,15,356.8,32.6,1.25,228,2100,10.9,3,3
+Radeon 8060S,Vulkan,0,Description,target,0,390.0,25.9,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Description,default,7,390.9,30.0,1.15,210,1140,18.4,3,3
+Radeon 8060S,Vulkan,0,Description,wide,15,387.8,28.9,1.12,207,2397,8.6,3,3
+Radeon 8060S,Vulkan,0,Story,target,0,450.4,25.9,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Story,default,7,442.0,28.4,1.10,201,1200,16.8,3,3
+Radeon 8060S,Vulkan,0,Story,wide,15,443.0,29.6,1.14,210,2376,8.8,3,3
+Radeon 8060S,Vulkan,0,Extraction,target,0,421.6,25.9,1.00,0,0,,3,3
+Radeon 8060S,Vulkan,0,Extraction,default,7,420.8,83.9,3.24,321,402,79.9,3,3
+Radeon 8060S,Vulkan,0,Extraction,wide,15,420.9,118.4,4.57,339,603,56.2,3,3
+Radeon 8060S,Vulkan,0,Pooled,target,0,399.9,25.9,1.00,0,0,,33,33
+Radeon 8060S,Vulkan,0,Pooled,default,7,399.2,47.5,1.84,2622,6903,38.0,33,33
+Radeon 8060S,Vulkan,0,Pooled,wide,15,393.6,52.1,2.01,2724,12924,21.1,33,33

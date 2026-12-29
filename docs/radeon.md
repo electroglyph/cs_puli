@@ -1,8 +1,6 @@
 # Radeon 8060S tuning history
 
-These measurements use the original G64 drafter. The [current DFlash benchmarks](../README.md#parallel-dflash-requests) use v2.
-
-The original [Radeon suite](../benchmarks/dflash-suite-radeon-8060s.jsonl) and [parallel runs](../benchmarks/dflash-parallel-radeon-8060s.jsonl) remain available. The experiments below use shorter outputs and a separate prompt mix to track changes between Radeon builds.
+For comparisons with the RTX 3090 Ti and Arc A770, use the [shared DFlash benchmarks](../README.md#parallel-dflash-requests). The experiments below use shorter outputs and a separate prompt mix to track changes between Radeon builds.
 
 ## Scheduler performance
 
