@@ -25,14 +25,20 @@ The `suite` mode uses `PuliEngine.GenerateAsync` and disables both prompt lookup
 dotnet build tools/DraftProbe -c Release
 model="$HOME/LLM/Loyal-Puli-1.5-30B"
 draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
-probe=tools/DraftProbe/bin/Release/net11.0/DraftProbe
-"$probe" suite "$model" cuda 0 "$draft" > cuda.jsonl
-"$probe" suite "$model" vulkan 1 "$draft" > rtx.jsonl
-"$probe" suite "$model" vulkan 0 "$draft" > arc.jsonl
-python3 tools/DraftProbe/suite_summary.py cuda.jsonl rtx.jsonl arc.jsonl > suite.csv
+probe=tools/DraftProbe/bin/Release/net11.0/DraftProbe.dll
+backend=vulkan
+device=0
+tag=radeon-8060s
+out=artifacts/measurements
+mkdir -p "$out"
+unset PULI_TREE PULI_PROFILE PULI_DRAFT_DEVICE
+dotnet "$probe" suite "$model" "$backend" "$device" "$draft" > "$out/dflash-suite-$tag.jsonl"
+python3 tools/DraftProbe/suite_summary.py "$out/dflash-suite-$tag.jsonl"
 ```
 
-[Summary CSV](../../benchmarks/dflash-suite-linux-x64.csv) · [RTX CUDA runs](../../benchmarks/dflash-suite-cuda0.jsonl) · [RTX Vulkan runs](../../benchmarks/dflash-suite-vulkan1.jsonl) · [Arc Vulkan runs](../../benchmarks/dflash-suite-vulkan0.jsonl)
+Use a distinct `tag` for each GPU and backend pair. The shared comparison uses linear verification for all GPUs. The Radeon launcher enables tree verification by default. Its [separate tuning results](../../docs/radeon.md) cover that configuration.
+
+[Summary CSV](../../benchmarks/dflash-suite-linux-x64.csv) · [RTX CUDA runs](../../benchmarks/dflash-suite-cuda0.jsonl) · [RTX Vulkan runs](../../benchmarks/dflash-suite-vulkan1.jsonl) · [Arc Vulkan runs](../../benchmarks/dflash-suite-vulkan0.jsonl) · [Radeon Vulkan runs](../../benchmarks/dflash-suite-radeon-8060s.jsonl)
 
 The checked-in runs used the INT4 G64 checkpoint at revision `754662d2bdbd0ae561fa8602b3f3b250dbbffee8`. Adjust the paths and device indices for your machine. The probe fixes the template date to 2026-12-28 for comparability with the original greedy probe. It uses low reasoning strength, greedy selection and a single active request. The generation cap is 128 tokens or 160 for the copy prompt. Tasks can stop earlier. Throughput counts emitted IDs, including control tokens. The cap can cut a response short.
 
@@ -42,16 +48,14 @@ Per-task rates are medians. Pooled rates divide total input tokens by total time
 
 ## Parallel requests
 
-Build the probe and set `model`, `draft` and `probe` as above. Run the commands from the repository root. The summary compares every returned ID against the matching target-only output in the single-request suite. Keep those reference files beside the new logs.
+Run the single-request suite first. Use the same shell variables and filename suffix for the parallel bursts. The summary pairs each `dflash-parallel-TAG.jsonl` with `dflash-suite-TAG.jsonl` in the same directory and checks every returned ID against that GPU’s target-only run. Both the Radeon and Arc hosts enumerate their GPU as Vulkan device 0.
 
 ```bash
-"$probe" parallel "$model" cuda 0 "$draft" > benchmarks/dflash-parallel-cuda0.jsonl
-"$probe" parallel "$model" vulkan 1 "$draft" > benchmarks/dflash-parallel-vulkan1.jsonl
-"$probe" parallel "$model" vulkan 0 "$draft" > benchmarks/dflash-parallel-vulkan0.jsonl
-python3 tools/DraftProbe/parallel_summary.py benchmarks/dflash-parallel-{cuda0,vulkan1,vulkan0}.jsonl
+dotnet "$probe" parallel "$model" "$backend" "$device" "$draft" > "$out/dflash-parallel-$tag.jsonl"
+python3 tools/DraftProbe/parallel_summary.py "$out/dflash-parallel-$tag.jsonl"
 ```
 
-[Summary CSV](../../benchmarks/dflash-parallel-linux-x64.csv) · [RTX CUDA bursts](../../benchmarks/dflash-parallel-cuda0.jsonl) · [RTX Vulkan bursts](../../benchmarks/dflash-parallel-vulkan1.jsonl) · [Arc Vulkan bursts](../../benchmarks/dflash-parallel-vulkan0.jsonl)
+[Summary CSV](../../benchmarks/dflash-parallel-linux-x64.csv) · [RTX CUDA bursts](../../benchmarks/dflash-parallel-cuda0.jsonl) · [RTX Vulkan bursts](../../benchmarks/dflash-parallel-vulkan1.jsonl) · [Arc Vulkan bursts](../../benchmarks/dflash-parallel-vulkan0.jsonl) · [Radeon Vulkan bursts](../../benchmarks/dflash-parallel-radeon-8060s.jsonl)
 
 Each pass processes the same eight tasks in order (copy, Python, SQL, math, explanation, description, story and extraction). These tasks reach the 96-token budget. At concurrency 16 the burst includes two copies of each task. Requests share one engine and enter the queue together. The next burst starts when the last request finishes. The engine uses greedy decoding, a 128-row batch budget and eight slots through concurrency eight, then sixteen slots for the largest burst. The drafter uses its default width subject to the scheduler's shared verification budget. Prompt lookup and prefix caching are disabled.
 
@@ -63,6 +67,12 @@ The probe warms each concurrency level on a separate untimed burst. It runs thre
 - **Aggregate generation** divides output tokens after each request's first by the sum of the intervals from each burst's earliest first token to its last completion. These intervals can overlap prefill for slower requests.
 - **Per-request generation** takes the median of each request's subsequent tokens divided by its own elapsed time after its first token.
 - **End-to-end output** divides all emitted tokens by total burst wall time including prefill. Use this column to estimate throughput for repeated bursts.
+
+## Updating the shared comparisons
+
+Use the [lighthouse CLI benchmarks](../../docs/runtime.md#reproduce-the-benchmarks) for the prefill table. Save both JSONL files under `benchmarks/` and the CLI output in [draft-verification-linux-x64.txt](../../benchmarks/draft-verification-linux-x64.txt), following the existing GPU, backend and prompt labels. For a new GPU, add its filename suffix, name and backend to `DEVICES` in [report.py](report.py).
+
+Run `python3 tools/DraftProbe/report.py --write` to rebuild all three CSVs and the matching README tables from those logs. Run `python3 tools/DraftProbe/report.py` to check them without changing files. Review the `exact` counts in the CSVs before publishing.
 
 ## Historical BF16 reference results
 

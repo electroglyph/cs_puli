@@ -22,6 +22,10 @@ All rates are **tokens/sec**. Each burst runs concurrent requests on one GPU. Th
 | Arc A770 Vulkan | 2 | 648.3 | 122.8 | 77.7 | 92.6 |
 | Arc A770 Vulkan | 4 | 656.9 | 194.3 | 60.8 | 130.9 |
 | Arc A770 Vulkan | 8 | 672.0 | 268.9 | 40.5 | 163.5 |
+| Radeon 8060S Vulkan | 1 | 324.5 | 44.9 | 45.8 | 36.2 |
+| Radeon 8060S Vulkan | 2 | 350.1 | 72.1 | 45.4 | 53.1 |
+| Radeon 8060S Vulkan | 4 | 370.5 | 115.8 | 36.6 | 76.6 |
+| Radeon 8060S Vulkan | 8 | 375.9 | 154.9 | 23.7 | 93.4 |
 
 Effective prefill runs until every request has its first token. Aggregate generation counts subsequent tokens from the earliest first token to the last completion. Those intervals can overlap. Per-request generation uses each request’s own decode time. The last column covers the entire burst. Rates are medians across three passes after warmup.
 
@@ -31,20 +35,20 @@ At 16 active requests the scheduler uses the full verification budget for target
 
 Generation in **tokens/sec**. Each cell shows **default / wide** generation rates. The default proposes up to 6 tokens on CUDA and 7 on Vulkan. Wide proposes up to 15 on both. Both widths use linear verification. The suite disables prompt lookup so all proposals come from the assistant.
 
-| Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan |
-|---|---:|---:|---:|
-| Single JSON object | 307.2 / 369.1 | 310.5 / 418.5 | 179.8 / 213.4 |
-| Records to JSON | 302.3 / 341.6 | 274.4 / 388.1 | 163.4 / 194.2 |
-| Repeated text | 312.9 / 430.6 | 300.3 / 485.1 | 179.3 / 245.0 |
-| Translation | 243.6 / 205.3 | 214.1 / 261.2 | 127.3 / 133.2 |
-| Math | 229.6 / 210.5 | 190.3 / 227.7 | 112.7 / 114.9 |
-| Factual answer | 201.6 / 186.6 | 175.4 / 250.9 | 102.8 / 125.6 |
-| Python | 174.4 / 154.1 | 160.1 / 171.6 | 94.6 / 87.5 |
-| SQL | 181.5 / 159.3 | 166.5 / 173.1 | 98.0 / 87.4 |
-| Explanation | 129.3 / 95.4 | 110.6 / 108.1 | 66.1 / 54.3 |
-| Description | 114.2 / 86.5 | 97.8 / 98.2 | 58.2 / 49.9 |
-| Story | 107.0 / 86.7 | 93.3 / 97.6 | 55.5 / 49.1 |
-| **Pooled generation** | 176.2 / 152.3 | 155.9 / 172.4 | 92.4 / 86.8 |
+| Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan | Radeon 8060S Vulkan |
+|---|---:|---:|---:|---:|
+| Single JSON object | 307.2 / 369.1 | 310.5 / 418.5 | 179.8 / 213.4 | 93.3 / 127.8 |
+| Records to JSON | 302.3 / 341.6 | 274.4 / 388.1 | 163.4 / 194.2 | 83.9 / 118.4 |
+| Repeated text | 312.9 / 430.6 | 300.3 / 485.1 | 179.3 / 245.0 | 91.5 / 147.3 |
+| Translation | 243.6 / 205.3 | 214.1 / 261.2 | 127.3 / 133.2 | 64.6 / 79.1 |
+| Math | 229.6 / 210.5 | 190.3 / 227.7 | 112.7 / 114.9 | 58.1 / 69.3 |
+| Factual answer | 201.6 / 186.6 | 175.4 / 250.9 | 102.8 / 125.6 | 53.1 / 75.6 |
+| Python | 174.4 / 154.1 | 160.1 / 171.6 | 94.6 / 87.5 | 48.7 / 52.9 |
+| SQL | 181.5 / 159.3 | 166.5 / 173.1 | 98.0 / 87.4 | 51.2 / 52.8 |
+| Explanation | 129.3 / 95.4 | 110.6 / 108.1 | 66.1 / 54.3 | 33.8 / 32.6 |
+| Description | 114.2 / 86.5 | 97.8 / 98.2 | 58.2 / 49.9 | 30.0 / 28.9 |
+| Story | 107.0 / 86.7 | 93.3 / 97.6 | 55.5 / 49.1 | 28.4 / 29.6 |
+| **Pooled generation** | 176.2 / 152.3 | 155.9 / 172.4 | 92.4 / 86.8 | 47.5 / 52.1 |
 
 Measured on Linux on December 29, 2026 with one active request, greedy streaming, and prefix caching off. Each task shows the median of three runs after warmup. The pooled rate divides all tokens after the first in each response by their total generation time, including drafting and verification. Every drafted run matched the target-only output token for token.
 
@@ -54,10 +58,10 @@ Measured on Linux on December 29, 2026 with one active request, greedy streaming
 
 Effective prefill in **tokens/sec** for a lighthouse story request with and without added filler. Each rate is the median of three runs after warmup. The calculation divides the full prompt length by time to the first generated token, including scheduling and first-token selection. The model was already loaded and prefix caching was off.
 
-| Prompt tokens | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan |
-|---:|---:|---:|---:|
-| 159 | 1,727.9 | 1,811.8 | 678.3 |
-| 2,263 | 1,849.3 | 1,914.7 | 674.0 |
+| Prompt tokens | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan | Radeon 8060S Vulkan |
+|---:|---:|---:|---:|---:|
+| 159 | 1,727.9 | 1,811.8 | 678.3 | 417.4 |
+| 2,263 | 1,849.3 | 1,914.7 | 674.0 | 450.1 |
 
 [Reproduce prefill](docs/runtime.md#reproduce-the-benchmarks) · [Run timings](benchmarks/draft-prefill-generation-linux-x64.csv) · [CLI logs](benchmarks/draft-verification-linux-x64.txt)
 
