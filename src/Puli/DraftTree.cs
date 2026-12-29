@@ -33,33 +33,27 @@ internal sealed class DraftTree
     internal bool Prepare(Span<int> meta, int rows)
     {
         if (slot < 0 || slot != meta[2]) return false;
-        // Rank by cumulative confidence with a per-step penalty. This
-        // only allocates rows, never selects tokens for the response.
-        Span<(float Cost, int Parent, int Depth, int Rank)> queue = stackalloc (float, int, int, int)[46];
-        Span<int> top = stackalloc int[4];
+        // Allocate rows by cumulative confidence. A certain continuation
+        // costs almost nothing. At ambiguous positions favor branching,
+        // with a small extra cost for each departure from the best path.
+        // Each expansion adds 16 candidates and removes one.
+        Span<(float Cost, int Parent, int Depth, int Rank)> queue = stackalloc (float, int, int, int)[15 * 15 + 1];
         int size = 0, node = 0, depth = 0, pred = 0;
         float cost = 0;
         path[0] = 1;
         for (int row = 1; row < rows; row++)
         {
-            for (int i = 0; i < 16; i++)
-            {
-                int j = Math.Min(i, 4);
-                while (j > 0 && Logit(depth, pred, i) > Logit(depth, pred, top[j - 1]))
-                {
-                    if (j < 4) top[j] = top[j - 1];
-                    j--;
-                }
-                if (j < 4) top[j] = i;
-            }
-            float bestScore = Logit(depth, pred, top[0]);
+            int leading = 0;
+            for (int i = 1; i < 16; i++)
+                if (Logit(depth, pred, i) > Logit(depth, pred, leading)) leading = i;
+            float bestScore = Logit(depth, pred, leading);
             float sum = 0;
-            foreach (int index in top) sum += MathF.Exp(Logit(depth, pred, index) - bestScore);
-            float penalty = 0.25f + MathF.Log(sum);
-            foreach (int index in top)
+            for (int i = 0; i < 16; i++) sum += MathF.Exp(Logit(depth, pred, i) - bestScore);
+            float penalty = 1.5f * MathF.Log(sum);
+            for (int index = 0; index < 16; index++)
             {
                 float gap = bestScore - Logit(depth, pred, index);
-                queue[size++] = (cost + penalty + gap, node, depth, index);
+                queue[size++] = (cost + penalty + gap + (index == leading ? 0 : 0.5f), node, depth, index);
             }
             int best = 0;
             for (int i = 1; i < size; i++)
