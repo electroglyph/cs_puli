@@ -2,74 +2,7 @@
 
 Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs for tokenization and continuously batches requests on a single GPU.
 
-## Radeon 8060S on Linux
-
-With the two checkpoints in `~/LLM`, build once and use the streaming chat launcher.
-
-```sh
-./build.sh -DPULI_CUDA=OFF
-./puli-fast 'Why does ice float?'
-```
-
-For repeated requests, run `./puli-fast` without arguments. Enter one independent prompt per line and use `/quit` to exit. Both models stay in memory. The engine reuses matching prompt prefixes and starts each answer with a fresh conversation. To set a custom budget in this mode, use `./puli-fast --interactive --prefix --max 1024`.
-
-The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. Set `PULI_MODEL` and `PULI_DRAFT` to change the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
-
-On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
-
-### Scheduler performance
-
-The launcher enables tree verification on RDNA. The drafter scores alternate continuations and the target checks up to 15 proposed tokens in one pass. Each branch sees only its own history. Only accepted rows enter the continuing sequence. Sampling and concurrent batches use linear verification. Set `PULI_TREE=0` to disable branching.
-
-| Build | Decode tokens/s | Output tokens/s including prefill | Mean time to first token |
-|---|---:|---:|---:|
-| [Original RDNA build, 4521d03](benchmarks/radeon-8060s-baseline.jsonl) | 50.42 | 36.91 | 533 ms |
-| [Vectorized kernels and tree verification](benchmarks/radeon-8060s-tree.jsonl) | 60.79 | 42.86 | 503 ms |
-| [Taller prompt tiles and grouped attention, 8e7a08f](benchmarks/radeon-8060s-grouped.jsonl) | 62.45 | 45.95 | 423 ms |
-
-All builds ran the same eight prompts after warmup with 15 proposals, greedy selection, an 80-token budget, no prefix caching and no prompt lookup. The first two rows each report a single run. The last row pools three runs, which ranged from 62.25 to 62.58 decode tokens/s. All 566 emitted token IDs matched the target in each run. Rates exclude model loading. Decode counts tokens after the first per request. First-token times include control tokens that the CLI normally hides.
-
-Reproduce with the current scheduler using the stored target outputs.
-
-```sh
-dotnet build tools/DraftProbe -c Release
-PULI_TREE=1 dotnet tools/DraftProbe/bin/Release/net11.0/DraftProbe.dll measure \
-  "$HOME/LLM/Loyal-Puli-1.5-30B" vulkan 0 \
-  "$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64" benchmarks/dflash-radeon-8060s.jsonl
-```
-
-### Radeon tuning notes
-
-The RDNA path chooses among 80, 128 and 176 row projection tiles for large prompt batches. A wave shares one set of keys and values across 16 query heads. For speculative branches, split attention walks the path mask so sibling tokens remain invisible. The attention kernels use half-precision matrix inputs and FP32 accumulation. Floating-point rounding can affect close token choices on other prompts.
-
-On this machine, three launches with a warm filesystem cache took 2.03–2.04 seconds to load both models. Vulkan loading on systems with at least eight logical processors uses an extra 160 MiB host buffer during layer packing. All checkpoint digest checks remain enabled.
-
-For a longer context check, the following prompt has 2,358 input tokens with the local chat template. Run with both tree settings to compare the raw output. Both settings produced identical output ending in `apricot`. With tree verification and Vulkan validation enabled, time to first token fell from 7.38 seconds to 5.26 seconds in a single before-and-after check.
-
-```sh
-for tree in 0 1; do
-  python3 -c 'print("The password is apricot. " + "Lorem ipsum dolor sit amet. "*365 + "What is the password? Reply with one word.")' |
-    PULI_TREE=$tree ./puli-fast - --max 88 --raw
-done
-```
-
-### Initial linear draft width comparison
-
-| Proposals | Pooled decode tokens/s | Same token IDs as target |
-|---:|---:|---:|
-| Target only | 24.87 | — |
-| 7 | 46.46 | 8/8 |
-| 11 | 48.31 | 8/8 |
-| 15 | 50.38 | 8/8 |
-
-These [paired measurements](benchmarks/dflash-radeon-8060s.jsonl) use one warmed run per prompt and width, greedy decoding and an 80-token limit. Rates exclude model loading and prompt prefill. The probe bypasses the scheduler and history lookup. Reproduce with the .NET SDK on PATH and `DOTNET_ROOT` set for a user-local SDK.
-
-```sh
-dotnet build tools/DraftProbe -c Release
-python3 tools/DraftProbe/probe.py --backend vulkan \
-  --draft "$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64" \
-  --limit 80 --lengths 7 11 15 | python3 tools/DraftProbe/summary.py
-```
+The tables below use the same [INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64) and [benchmark procedure](tools/DraftProbe/README.md#production-scheduler-benchmark) on all GPUs. See [Radeon setup](#radeon-8060s-on-linux) to run the optimized launcher.
 
 ## Parallel DFlash requests
 
@@ -96,7 +29,7 @@ At 16 active requests the scheduler uses the full verification budget for target
 
 ## Single-request DFlash generation by prompt
 
-Generation in **tokens/sec** with the [Puli DFlash-2 INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Each cell shows **default / wide** generation rates. The default proposes up to 6 tokens on CUDA and 7 on Vulkan. Wide proposes up to 15 on both. The suite disables prompt lookup so all proposals come from the assistant.
+Generation in **tokens/sec**. Each cell shows **default / wide** generation rates. The default proposes up to 6 tokens on CUDA and 7 on Vulkan. Wide proposes up to 15 on both. Both widths use linear verification. The suite disables prompt lookup so all proposals come from the assistant.
 
 | Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan |
 |---|---:|---:|---:|
@@ -146,3 +79,20 @@ CUDA uses a Python worker with PyTorch, NumPy and safetensors. Set `PULI_PYTHON`
 Use `--profile model` for model-card sampling or `--profile stream` for greedy streaming. The default chat profile buffers the answer while it checks for repetition. Puli verifies draft proposals and controls token selection in every profile.
 
 See the [runtime reference](docs/runtime.md) for the C# API, parallel requests, cache sizing, decoding profiles and verification tests.
+
+## Radeon 8060S on Linux
+
+With the two checkpoints in `~/LLM`, build once and use the streaming chat launcher.
+
+```sh
+./build.sh -DPULI_CUDA=OFF
+./puli-fast 'Why does ice float?'
+```
+
+For repeated requests, run `./puli-fast` without arguments. Enter one independent prompt per line and use `/quit` to exit. Both models stay in memory. The engine reuses matching prompt prefixes and starts each answer with a fresh conversation. To set a custom budget in this mode, use `./puli-fast --interactive --prefix --max 1024`.
+
+The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. Set `PULI_MODEL` and `PULI_DRAFT` to change the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
+
+On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
+
+The launcher enables tree verification. Set `PULI_TREE=0` for the linear width-15 verifier used in the shared benchmarks. See the [Radeon tuning history](docs/radeon.md) for the separate tree experiments.

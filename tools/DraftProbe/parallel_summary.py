@@ -34,9 +34,15 @@ for path in map(Path, sys.argv[1:]):
     devices = {(r["backend"], r["device"]) for r in data}
     check(len(devices) == 1, f"{path}: expected one device")
     backend, device = devices.pop()
-    ref_path = path.with_name(f"dflash-suite-{backend.lower()}{device}.jsonl")
+    # Device indices are local to each machine. Match named log pairs first.
+    if path.name.startswith("dflash-parallel-"):
+        ref_path = path.with_name(path.name.replace("dflash-parallel-", "dflash-suite-", 1))
+    else:
+        ref_path = path.with_name(f"dflash-suite-{backend.lower()}{device}.jsonl")
     with ref_path.open() as source:
         refs = {r["name"]: r for r in map(json.loads, source) if r["mode"] == "target" and r["run"] == 1}
+    check(all((r["backend"], r["device"]) == (backend, device) for r in refs.values()),
+          f"{path}: reference backend or device differs")
     names = [name for name in refs if name not in ("JSON", "Translation", "Fact")]
     check(len(names) == 8, f"{path}: missing reference tasks")
     check({r["parallel"] for r in data} == {1, 2, 4, 8, 16}, f"{path}: incomplete concurrency sweep")
