@@ -134,9 +134,9 @@ struct Device {
     bool xe = false;
     bool rdna = false;
     std::filesystem::path shaderFile(uint op) const {
-        bool wave = rdna && (op >= Rdna80 || op == Direct16 || (op >= Trit32 && op <= KeyValue32) ||
-                             op == Rotate32 || op == Trit32Wide || op == DraftQ16 ||
-                             op == DraftDense16 || op == DraftWide16);
+        bool wave = rdna && (op >= Rdna80 || op == SplitGrouped32 || op == Grouped32 || op == Direct16 ||
+                             (op >= Trit32 && op <= KeyValue32) || op == Rotate32 || op == Trit32Wide ||
+                             op == DraftQ16 || op == DraftDense16 || op == DraftWide16);
         return shaderPath / ((wave ? "rdna" : "") + std::to_string(op) + ".spv");
     }
     VkPipeline pipelines[PipelineCount]{};
@@ -409,8 +409,8 @@ struct Device {
         for (int i = 0; i < PipelineCount; i++) {
             if ((i >= DraftQ8 && i <= DraftWide8) || (i >= Rdna80 && !rdna))
                 continue;
-            // Grouped attention and split prefill use a different fragment layout.
-            if (rdna && i >= Grouped32 && i <= SplitGrouped32)
+            // Split and grouped prefill projections use a different fragment layout.
+            if (rdna && i > Grouped32 && i < SplitGrouped32)
                 continue;
             bool direct32 = i >= Rdna80 || i == Direct16 || (i >= Trit32 && i <= SplitGrouped32);
             bool direct8 = usesMatrix8(i) || i == Rotate16 || i == Quad1 || i == Trit1;
@@ -724,7 +724,7 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
         if (op == 1 && d->fast)
             op = 14;
         if (op == 5 && d->fast) {
-            if (matrix16 && rows == 1 && args.g > 1 && d->pipelines[SplitGrouped32]) {
+            if (matrix16 && (rows == 1 || d->rdna) && args.g > 1 && d->pipelines[SplitGrouped32]) {
                 op = SplitGrouped32;
                 groups /= 16;
             } else if (matrix8 && rows == 1 && args.g > 16 && d->pipelines[SplitGrouped8]) {

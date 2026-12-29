@@ -133,6 +133,20 @@ internal static class KernelChecks
                     for (int j = 0; j < narrow.Length; j++)
                         maxError = Math.Max(maxError, Math.Abs(narrow[j] - actual[j]));
                 }
+                if (gpu.SupportsDraftTree())
+                {
+                    // Compare the split wave32 path with scalar attention.
+                    // Every row sees the root and itself, skipping siblings.
+                    for (int j = 1; j < 16; j++) meta[4 * j + 2] = (1 | 1 << j) << 16;
+                    var scalar = new float[16 * 4096];
+                    var grouped = new float[16 * 4096];
+                    gpu.Execute([new(5, 52, 32, 16, capacity, pageBase, 0, 0, output, scratch, 1)], meta, scalar, output);
+                    gpu.Execute([new(5, 52, 256, 16, capacity, pageBase, 0, 0, output, scratch, 8),
+                                 new(9, 52, 32, 16, 0, 0, 0, 0, output, scratch, 8)], meta, grouped, output);
+                    for (int j = 0; j < grouped.Length; j++)
+                        maxError = Math.Max(maxError, Math.Abs(scalar[j] - grouped[j]));
+                    for (int j = 1; j < 16; j++) meta[4 * j + 2] = 0;
+                }
                 var split = new float[4096];
                 foreach (int parts in new[] { 4, 6, 8, 16, 32, 64 })
                 {

@@ -8,6 +8,7 @@ internal sealed class Forward : IDisposable
     private readonly Device device;
     private readonly Weights weights;
     private readonly int attentionTile;
+    private readonly bool rdna;
     private readonly Command[] commands = new Command[1600];
     private (int Rows, int Outputs, bool Sample, int Partitions, int FinalRow) lastShape;
     private int commandCount;
@@ -54,7 +55,7 @@ internal sealed class Forward : IDisposable
         temp = Reserve(6656);
         up = Reserve(19968);
         partials = cursor;
-        // At most eight rows with 16 parts each, or one row with up to 64.
+        // Up to 8 × 16 or 16 × 8 partials, or one row with up to 64.
         cursor += Math.Max(64, Math.Min(options.BatchTokens, 8) * 16) * 32 * 130;
         logits = cursor;
         ids = logits + options.HeadRows * 202048;
@@ -67,6 +68,7 @@ internal sealed class Forward : IDisposable
                 options.CheckVulkanBudget(device.VulkanAvailable());
             weights = new(options, device, cancellationToken);
             attentionTile = device.AttentionTile();
+            rdna = options.Backend == Backend.Vulkan && device.SupportsDraftTree();
         }
         catch { device.Dispose(); throw; }
     }
@@ -124,6 +126,10 @@ internal sealed class Forward : IDisposable
                 if (Meta[4 * i + 1] >= 384)
                     partitions = 16;
             }
+        }
+        else if (rdna && rows <= 16 && Meta[1] >= 128)
+        {
+            partitions = 8;
         }
         // For one prompt, the final residual only needs the row selected
         // for logits. In mixed batches this need not be the last input row.

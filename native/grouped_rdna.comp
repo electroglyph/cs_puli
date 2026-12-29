@@ -1,0 +1,123 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+// One subgroup evaluates the 16 queries that share a KV head. The
+// accumulator register mapping is verified by Direct16 before dispatch.
+#define A coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>
+#define F coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
+#define U [[unroll]]
+layout(local_size_x=32) in;
+layout(binding=1) buffer Work {float X[];};
+layout(binding=2) readonly buffer Cache {uint C[];};
+layout(binding=3) readonly buffer Metadata {uint M[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float16_t values[16*136];
+uint address(uint slot,uint pos){
+    return (p.a<=1?M[p.b+slot*8192+pos/16]*16+pos%16:slot*p.a+pos%p.a)*256;
+}
+void main(){
+    uint t=gl_WorkGroupID.y,head=gl_WorkGroupID.x%2;
+    // Compute K Q^T. Each lane accumulates even or odd token scores
+    // for one head, so a single cross-half shuffle combines the maxima.
+    uint lane=gl_SubgroupInvocationID,l=lane%16,parity=lane/16;
+    uint slot=M[t*4+2]&65535u,endPos=M[t*4+1]+1;
+#if OP==48
+    uint mask=M[t*4+2]>>16;
+    uint root=endPos;
+    if(mask!=0){
+        root-=1+uint(findMSB(mask));
+        endPos=root+uint(bitCount(mask));
+    }
+#endif
+    uint first=p.a!=0&&endPos>2048?endPos-2048:0;
+#if OP==48
+    uint part=gl_WorkGroupID.x/2;
+    uint span=((endPos-first+16*p.g-1)/(16*p.g))*16;
+    first+=part*span;
+    endPos=min(endPos,first+span);
+#endif
+    uint q=t*4096+head*2048+l*128;
+    B query[8];
+    F outputTile[8];
+    U for(uint k=0;k<8;k++){
+        outputTile[k]=F(0.0);
+        U for(uint i=0;i<16;i++)query[k][i]=float16_t(X[p.c+q+k*16+i]);
+    }
+    float maximum=-1e30,sum=0;
+    const float scale=0.1275174308246;
+    for(uint base=first;base<endPos;base+=16){
+        uint count=min(16u,endPos-base);
+        uint pos=base+min(l,count-1);
+#if OP==48
+        // The logical suffix contains only ancestors of this query.
+        if(pos>=root){
+            uint visible=mask;
+            for(uint i=root;i<pos;i++)visible&=visible-1;
+            pos=root+uint(findLSB(visible));
+        }
+#endif
+        uint off=address(slot,pos)+head*64;
+        F scores=F(0.0);
+        U for(uint k=0;k<8;k++){
+            A key;
+            U for(uint i=0;i<8;i++){
+                f16vec2 pair=unpackFloat2x16(C[off+k*8+i]);
+                key[2*i]=pair.x;
+                key[2*i+1]=pair.y;
+            }
+            scores=coopMatMulAdd(key,query[k],scores);
+            U for(uint i=0;i<4;i++){
+                uint j=k*8+parity*4+i;
+                f16vec2 v=unpackFloat2x16(C[off+128+j]);
+                values[l*136+2*j]=v.x;
+                values[l*136+2*j+1]=v.y;
+            }
+        }
+        float peak=maximum;
+        U for(uint i=0;i<8;i++){
+            if(2*i+parity>=count)scores[i]=-1e30;
+            peak=max(peak,scores[i]);
+        }
+        peak=max(peak,subgroupShuffleXor(peak,16));
+        float rescale=exp2((maximum-peak)*scale);
+        maximum=peak;
+        sum*=rescale;
+        B weights;
+        U for(uint i=0;i<8;i++){
+            float w=exp2((scores[i]-peak)*scale);
+            float peer=subgroupShuffleXor(w,16);
+            weights[2*i]=float16_t(parity==0?w:peer);
+            weights[2*i+1]=float16_t(parity==0?peer:w);
+            sum+=w;
+        }
+        barrier();
+        // V^T times the softmax columns leaves alternating features per head.
+        U for(uint k=0;k<8;k++){
+            A value;
+            coopMatLoad(value,values,k*16,136,gl_CooperativeMatrixLayoutColumnMajor);
+            U for(uint i=0;i<8;i++)outputTile[k][i]*=rescale;
+            outputTile[k]=coopMatMulAdd(value,weights,outputTile[k]);
+        }
+        barrier();
+    }
+    sum+=subgroupShuffleXor(sum,16);
+#if OP==48
+    uint dst=p.f+((t*32+head*16+l)*p.g+part)*130;
+    if(parity==0){
+        X[dst+128]=maximum*0.08838834764831845;
+        X[dst+129]=sum;
+    }
+    U for(uint k=0;k<8;k++)
+    U for(uint i=0;i<8;i++)X[dst+k*16+2*i+parity]=outputTile[k][i];
+#else
+    U for(uint k=0;k<8;k++)
+    U for(uint i=0;i<8;i++){
+        uint j=q+k*16+2*i+parity;
+        X[p.e+j]=outputTile[k][i]/sum/(1.0+exp(-X[p.d+j]));
+    }
+#endif
+}
