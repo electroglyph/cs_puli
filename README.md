@@ -11,9 +11,33 @@ With the two checkpoints in `~/LLM`, build once and use the streaming chat launc
 ./puli-fast 'Why does ice float?'
 ```
 
+For repeated requests, run `./puli-fast` without arguments. Enter one independent prompt per line and use `/quit` to exit. Both models stay in memory. The engine reuses matching prompt prefixes and starts each answer with a fresh conversation. To set a custom budget in this mode, use `./puli-fast --interactive --prefix --max 1024`.
+
 The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. Set `PULI_MODEL` and `PULI_DRAFT` to change the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
 
 On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
+
+### Scheduler performance
+
+The launcher enables tree verification on RDNA. The drafter scores alternate continuations and the target checks up to 15 proposed tokens in one pass. Each branch sees only its own history. Only accepted rows enter the continuing sequence. Sampling and concurrent batches use linear verification. Set `PULI_TREE=0` to disable branching.
+
+| Build | Decode tokens/s | Output tokens/s including prefill | Mean time to first token |
+|---|---:|---:|---:|
+| [Original RDNA build, 4521d03](benchmarks/radeon-8060s-baseline.jsonl) | 50.42 | 36.91 | 533 ms |
+| [Vectorized kernels and tree verification](benchmarks/radeon-8060s-tree.jsonl) | 60.79 | 42.86 | 503 ms |
+
+Both builds ran the same eight prompts once after warmup with 15 proposals, greedy selection, an 80-token budget, no prefix caching and no prompt lookup. All 566 emitted token IDs matched the target in each run. Rates exclude model loading. Decode counts tokens after the first per request. First-token times include control tokens that the CLI normally hides.
+
+Reproduce with the current scheduler using the stored target outputs.
+
+```sh
+dotnet build tools/DraftProbe -c Release
+PULI_TREE=1 dotnet tools/DraftProbe/bin/Release/net11.0/DraftProbe.dll measure \
+  "$HOME/LLM/Loyal-Puli-1.5-30B" vulkan 0 \
+  "$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64" benchmarks/dflash-radeon-8060s.jsonl
+```
+
+### Initial linear draft width comparison
 
 | Proposals | Pooled decode tokens/s | Same token IDs as target |
 |---:|---:|---:|

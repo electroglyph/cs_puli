@@ -8,6 +8,12 @@ if (args is ["parallel", ..])
     return;
 }
 
+if (args is ["measure", ..])
+{
+    await Measure.Run(args[1..]);
+    return;
+}
+
 if (args is ["suite", ..])
 {
     await Suite.Run(args[1..]);
