@@ -20,6 +20,52 @@ internal static class ParallelSuite
         return new(request.Name, request.Prompt.Length, first, clock.Elapsed.TotalSeconds, ids);
     }
 
+    private static Request[] Tasks(Chat chat) => Suite.Tasks
+        .Where(t => t.Name is not ("JSON" or "Translation" or "Fact"))
+        .Select(t => new Request(t.Name, Comparison.Encode(chat, t.Text))).ToArray();
+
+    private static Task<Result[]> Burst(PuliEngine engine, Request[] tasks, Stopwatch clock, int parallel,
+        int offset, int limit)
+    {
+        clock.Restart();
+        return Task.WhenAll(Enumerable.Range(offset, parallel)
+            .Select(i => Generate(engine, tasks[i % tasks.Length], clock, limit)));
+    }
+
+    internal static async Task Crossover(string[] args)
+    {
+        if (args.Length < 6)
+            throw new ArgumentException("crossover MODEL BACKEND DEVICE DRAFT MODE REQUESTS...");
+        int threshold = int.Parse(args[4]);
+        int[] levels = args[5..].Select(int.Parse).ToArray();
+        if (threshold < 0 || levels.Any(n => n is < 1 or > 16))
+            throw new ArgumentOutOfRangeException(nameof(args));
+        string? path = threshold == 0 ? null : args[3];
+        string? hash = path == null ? null : Suite.DraftHash(path);
+        var options = new EngineOptions(args[0], Enum.Parse<Backend>(args[1], true), int.Parse(args[2]),
+            Slots: 16, BatchTokens: 512, DraftPath: path)
+            { DisableDraftLookup = true, DraftBypassAt = threshold < 2 ? 0 : threshold };
+        using var chat = new Chat(args[0]);
+        var tasks = Tasks(chat);
+        await using var engine = await PuliEngine.LoadAsync(options);
+        var clock = new Stopwatch();
+        foreach (int parallel in levels)
+        {
+            await Burst(engine, tasks, clock, parallel, 0, 32);
+            for (int run = 0; run < 3; run++)
+            {
+                long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens;
+                var results = await Burst(engine, tasks, clock, parallel, 3 * run, Limit);
+                proposed = engine.ProposedTokens - proposed;
+                accepted = engine.AcceptedTokens - accepted;
+                Console.WriteLine(JsonSerializer.Serialize(new {
+                    draft_sha256 = hash, backend = options.Backend.ToString(), device = options.DeviceIndex,
+                    threshold, parallel, run, proposed, accepted, results
+                }));
+            }
+        }
+    }
+
     internal static async Task Run(string[] args)
     {
         if (args.Length is not (4 or 6))
@@ -34,8 +80,7 @@ internal static class ParallelSuite
             Slots: 8, BatchTokens: sweep ? 512 : 128, DraftPath: rows == 0 ? null : args[3])
             { DisableDraftLookup = true, VerificationRows = rows == 0 ? 16 : rows };
         using var chat = new Chat(args[0]);
-        var tasks = Suite.Tasks.Where(t => t.Name is not ("JSON" or "Translation" or "Fact"))
-            .Select(t => new Request(t.Name, chat.Encode(Chat.Prompt(t.Text, date: new DateOnly(2026, 12, 28))))).ToArray();
+        var tasks = Tasks(chat);
         foreach (int slots in sweep ? new[] { Math.Max(8, requests) } : new[] { 8, 16 })
         {
             var config = options with { Slots = slots };
@@ -44,18 +89,12 @@ internal static class ParallelSuite
             foreach (int parallel in levels)
             {
                 var clock = new Stopwatch();
-                Task<Result[]> Burst(int offset, int limit)
-                {
-                    clock.Restart();
-                    return Task.WhenAll(Enumerable.Range(offset, parallel)
-                        .Select(i => Generate(engine, tasks[i % tasks.Length], clock, limit)));
-                }
-                await Burst(0, 32);
+                await Burst(engine, tasks, clock, parallel, 0, 32);
                 for (int run = 1; run <= 3; run++)
                 for (int offset = 0; offset < tasks.Length; offset += parallel)
                 {
                     long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens;
-                    var results = await Burst(offset, Limit);
+                    var results = await Burst(engine, tasks, clock, parallel, offset, Limit);
                     proposed = engine.ProposedTokens - proposed;
                     accepted = engine.AcceptedTokens - accepted;
                     if (engine.DraftLookupBlocks != 0 || engine.ReusedPromptTokens != 0 ||

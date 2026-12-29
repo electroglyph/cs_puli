@@ -14,6 +14,12 @@ if (args is ["compare", ..])
     return;
 }
 
+if (args is ["crossover", ..])
+{
+    await ParallelSuite.Crossover(args[1..]);
+    return;
+}
+
 if (args is ["parallel", ..])
 {
     await ParallelSuite.Run(args[1..]);

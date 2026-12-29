@@ -11,6 +11,11 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
     int Slots = 4, int BatchTokens = 128, int CacheTokens = 32768, bool PrefixCache = false, int Lookahead = 0,
     string? DraftPath = null)
 {
+    /// <summary>
+    /// At this many concurrent requests, stop drafting for all active requests
+    /// until they finish. Zero leaves the drafter enabled at every concurrency.
+    /// </summary>
+    public int DraftBypassAt { get; init; }
     internal bool DisableDraftLookup { get; init; }
     // Keep speculative rows inside the small-batch projection kernels.
     internal int ProposalLimit => DraftPath != null && Lookahead == 0
@@ -52,6 +57,8 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
         if (DraftPath != null && (!File.Exists(Path.Combine(DraftPath, "config.json")) ||
                                   !File.Exists(Path.Combine(DraftPath, "model.safetensors"))))
             throw new DirectoryNotFoundException($"Expected config.json and model.safetensors in {DraftPath}");
+        if (DraftBypassAt != 0 && (DraftBypassAt < 2 || DraftBypassAt > Slots || DraftPath == null))
+            throw new ArgumentOutOfRangeException(nameof(DraftBypassAt), "Draft bypass requires a drafter and a threshold from 2 through the slot count.");
         if (VerificationRows is < 1 or > 64)
             throw new ArgumentOutOfRangeException(nameof(VerificationRows));
         if (Lookahead is < 0 or > 15)
@@ -103,6 +110,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
         public readonly Channel<int> Output = Channel.CreateBounded<int>(64);
         public int Position, Generated, Next;
         public PromptLookup? Lookup;
+        public bool BypassDraft;
         public int DraftCount;
         public int VerifiedPrefix;
     }
@@ -288,6 +296,16 @@ public sealed partial class PuliEngine : IAsyncDisposable
             }
             if (active == previous)
                 return false;
+            // Once we skip any history, this request must stay target-only.
+            // Future admissions can draft again when concurrency falls.
+            if (draft != null && options.DraftBypassAt > 0 && active >= options.DraftBypassAt)
+                foreach (var request in slots)
+                    if (request != null)
+                    {
+                        request.Lookup = null;
+                        request.BypassDraft = true;
+                        request.DraftCount = 0;
+                    }
             forward.InvalidatePages();
             return true;
         }
@@ -386,7 +404,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                 {
                     var (r, start, heads) = output[group];
                     output[group] = default;
-                    if (options.ProposalLimit > 0 && (draft == null || !options.DisableDraftLookup))
+                    if (!r.BypassDraft && options.ProposalLimit > 0 && (draft == null || !options.DisableDraftLookup))
                         r.Lookup ??= new(r.Tokens, r.Limit);
                     if (heads > 1)
                         Interlocked.Add(ref proposed, heads - 1);
@@ -448,7 +466,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         if (n == 0)
                             continue;
                         var r = slots[slot]!;
-                        if (r.Generated < r.Limit && !r.Cancel.IsCancellationRequested)
+                        if (!r.BypassDraft && r.Generated < r.Limit && !r.Cancel.IsCancellationRequested)
                         {
                             int pos = meta[4 * row + 1];
                             r.DraftCount = r.Position < r.Tokens.Length ? 0 :

@@ -212,9 +212,10 @@ int draftIndex = Array.IndexOf(args, "draft");
 if (draftIndex >= 0)
     options = options with
     {
-        DraftPath = args[draftIndex + 1]
+        DraftPath = args[draftIndex + 1],
+        DraftBypassAt = args.Contains("bypass") ? 3 : 0
     };
-KernelChecks.Run(options);
+if (!args.Contains("bypass")) KernelChecks.Run(options);
 if (args.Contains("kernels")) return;
 await using var engine = new PuliEngine(options);
 async Task<int[]> Generate(int index, int limit = 64, Sampling? sampling = null)
@@ -223,6 +224,35 @@ async Task<int[]> Generate(int index, int limit = 64, Sampling? sampling = null)
     await foreach (var id in engine.GenerateAsync(prompts[index], limit, sampling))
         ids.Add(id);
     return ids.ToArray();
+}
+if (args.Contains("bypass"))
+{
+    Check(options.DraftBypassAt == 3, "Expected draft bypass at three requests");
+    int[] tokens = chat.Encode(Chat.Prompt("Repeat the phrase \"the quick brown fox jumps over the lazy dog\" exactly 20 times, one per line.",
+        date: new DateOnly(2026, 12, 28)));
+    // Leave two long responses unread. Bounded output keeps both slots live
+    // while a third request crosses the threshold, then retires.
+    await using var first = engine.GenerateAsync(tokens, 96).GetAsyncEnumerator();
+    await using (var second = engine.GenerateAsync(tokens, 96).GetAsyncEnumerator())
+    {
+        Check(await first.MoveNextAsync() && await second.MoveNextAsync(), "Missing long response");
+        Check((await Generate(0)).SequenceEqual(expected[0]), "Bypass transition mismatch");
+    }
+    // Force a scheduler iteration to retire the cancelled request.
+    Check((await Generate(0, 1)).SequenceEqual(expected[0].Take(1)), "Bypass cancellation mismatch");
+    long before = engine.ProposedTokens;
+    // A new request can draft alongside an older target-only request.
+    Check((await Generate(1)).SequenceEqual(expected[1]), "Mixed draft and bypass mismatch");
+    Check(engine.ProposedTokens > before, "Drafting did not resume");
+    var ids = new List<int> { first.Current };
+    before = engine.ProposedTokens;
+    while (await first.MoveNextAsync()) ids.Add(first.Current);
+    Check(engine.ProposedTokens == before, "Missing history must keep bypass sticky");
+    var reference = new List<int>();
+    await foreach (int id in engine.GenerateAsync(tokens, 96)) reference.Add(id);
+    Check(ids.Count == 96 && ids.SequenceEqual(reference), "Bypassed output mismatch");
+    Console.WriteLine("Draft bypass, cancellation and reactivation passed");
+    return;
 }
 if (options.PrefixCache && prompts[0].Length <= options.BatchTokens)
 {

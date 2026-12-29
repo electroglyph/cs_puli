@@ -20,6 +20,7 @@ if (args.Length == 0 || args[0] is "help" or "-h" or "--help")
       --seed 42             Per-request sampling seed
       --strength LEVEL        low, medium, high, xhigh
       --draft PATH          DFlash-2 assistant directory (CUDA 6, Vulkan 7 proposals)
+      --draft-bypass-at N   Stop drafting for active requests at N concurrent requests (off by default)
       --lookahead 0         Verify up to 15 proposed continuation tokens per step
       --interactive         Keep chat loaded for independent prompts, one per line
       --prefix              Reuse the first prompt chunk across requests
@@ -46,7 +47,7 @@ try
         string arg = args[i];
         if (arg is "--raw" or "--prefix" or "--interactive")
             flags.Add(arg, "true");
-        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft")
+        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft" or "--draft-bypass-at")
         {
             if (++i >= args.Length)
                 throw new ArgumentException($"Missing value for {arg}");
@@ -75,7 +76,8 @@ try
     // other requests. Keep the smaller allocation for parallel workloads.
     int batch = Number("batch", parallel == 1 && slots <= 4 ? 512 : 128);
     var options = new EngineOptions(path, backend, Number("device", 0), slots, batch,
-        Number("cache", 32768), flags.ContainsKey("--prefix"), Number("lookahead", 0), flags.GetValueOrDefault("--draft"));
+        Number("cache", 32768), flags.ContainsKey("--prefix"), Number("lookahead", 0), flags.GetValueOrDefault("--draft"))
+        { DraftBypassAt = Number("draft-bypass-at", 0) };
     if (command is "inspect" or "verify")
     {
         if (command == "verify")
