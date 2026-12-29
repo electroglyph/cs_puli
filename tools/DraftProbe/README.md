@@ -19,7 +19,7 @@ Use `--reference` with the trusted BF16 checkpoint and CUDA to reproduce the ear
 
 ## Production scheduler benchmark
 
-The `suite` mode uses `PuliEngine.GenerateAsync` and disables both prompt lookup and prefix caching. Each device runs the target alone, then DFlash at the backend default width (CUDA 6, Vulkan 7), then DFlash at width 15. Each configuration loads separately, warms up on a different prompt, and runs three passes over the same eleven tasks. Run one backend at a time on a given GPU.
+The `suite` mode uses `PuliEngine.GenerateAsync` and disables both prompt lookup and prefix caching. Each device runs the target alone, then DFlash with adaptive width (initially CUDA 6, Vulkan 7), then DFlash at width 15. Each configuration loads separately, warms up on a different prompt, and runs three passes over the same eleven tasks. Run one backend at a time on a given GPU.
 
 ```bash
 dotnet build tools/DraftProbe -c Release
@@ -42,7 +42,7 @@ Use a distinct `tag` for each GPU and backend pair. The shared comparison uses l
 
 The checked-in runs used the INT4 G64 checkpoint at revision `754662d2bdbd0ae561fa8602b3f3b250dbbffee8`. Adjust the paths and device indices for your machine. The probe fixes the template date to 2026-12-28 for comparability with the original greedy probe. It uses low reasoning strength, greedy selection and a single active request. The generation cap is 128 tokens or 160 for the copy prompt. Tasks can stop earlier. Throughput counts emitted IDs, including control tokens. The cap can cut a response short.
 
-Each JSON line includes the exact prompt, output IDs, time to first token and remaining seconds, plus counts of proposed and accepted tokens. The probe rejects any history lookup or prefix reuse. The summary compares every output ID to the first target run for that device. The `exact` column counts matching runs. Acceptance is the fraction of proposed IDs verified as matching, including rejected suffixes in the denominator.
+The default mode records the starting width. After at least six proposals match in a single step, a lone request can use up to 15 proposals on the next step. The wide mode keeps its explicit width. Each JSON line includes the exact prompt, output IDs, time to first token and remaining seconds, plus counts of proposed and accepted tokens. The probe rejects any history lookup or prefix reuse. The summary compares every output ID to the first target run for that device. The `exact` column counts matching runs. Acceptance is the fraction of proposed IDs verified as matching, including rejected suffixes in the denominator.
 
 Per-task rates are medians. Pooled rates divide total input tokens by total time to first token and total subsequent output tokens by total generation time. Each task contributes its actual token count and time. The latter includes the assistant, verification, scheduler and request completion. Speedup compares generation against the same device and task with speculation off.
 

@@ -158,6 +158,9 @@ Check(autoDraft.ProposalLimit == 6 && autoDraft.VerificationLimit == 15 && autoD
 Check((autoDraft with { Backend = Backend.Vulkan }).ProposalLimit == 7, "Vulkan query width");
 Check((autoDraft with { Lookahead = 3 }).VerificationLimit == 3, "Explicit lookahead caps lookup");
 Check((autoDraft with { BatchTokens = 4 }).HeadRows == 4, "Verification fits small batches");
+Check(autoDraft.DraftWidth(1, 16, 5) == 6 && autoDraft.DraftWidth(1, 16, 6) == 15, "Adapt to verified prefix");
+Check(autoDraft.DraftWidth(2, 8, 7) == 6 && autoDraft.DraftWidth(1, 8, 7) == 7, "Respect row budget");
+Check((autoDraft with { Lookahead = 6 }).DraftWidth(1, 7, 6) == 6, "Explicit proposal width");
 var shortMatch = new PromptLookup([1, 2, 3, 4, 5, 1, 2, 3, 4], 8);
 Check(shortMatch.Propose(proposals, minimumMatch: 8) == 0, "Weak match must defer to DFlash");
 var strongMatch = new PromptLookup([1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8], 8);
@@ -216,6 +219,15 @@ async Task<int[]> Generate(int index, int limit = 64, Sampling? sampling = null)
     await foreach (var id in engine.GenerateAsync(prompts[index], limit, sampling))
         ids.Add(id);
     return ids.ToArray();
+}
+if (options.PrefixCache && prompts[0].Length <= options.BatchTokens)
+{
+    // Force a cold single-request snapshot, then restore it. A mismatch
+    // in either KV cache can change later verification steps.
+    Check((await Generate(0)).SequenceEqual(expected[0]), "Cold prefix mismatch");
+    long prior = engine.ReusedPromptTokens;
+    Check((await Generate(0)).SequenceEqual(expected[0]), "Restored prefix mismatch");
+    Check(engine.ReusedPromptTokens - prior == prompts[0].Length - 1, "Expected full prefix reuse");
 }
 var both = await Task.WhenAll(Generate(0), engine.GeneratePackedAsync(chat, prompts[1], 64));
 for (int i = 0; i < 2; i++)

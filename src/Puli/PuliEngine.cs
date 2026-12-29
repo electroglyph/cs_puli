@@ -18,6 +18,9 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
     // A confident copy needs no assistant query, so it can fill the
     // verifier tile. An explicit lookahead still caps both sources.
     internal int VerificationLimit => DraftPath != null && Lookahead == 0 ? 15 : ProposalLimit;
+    internal int DraftWidth(int active, int perSlot, int verified) =>
+        active == 1 && Lookahead == 0 && verified >= 6
+            ? perSlot - 1 : Math.Min(perSlot - 1, ProposalLimit);
     internal int HeadRows => Math.Max(Slots, Math.Min(Math.Min(16, BatchTokens), Slots * (VerificationLimit + 1)));
     // 0 = full attention on pages, 1 = sliding attention on pages,
     // larger values are per-slot ring lengths. Page ownership is unchanged.
@@ -97,6 +100,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
         public int Position, Generated, Next;
         public PromptLookup? Lookup;
         public int DraftCount;
+        public int VerifiedPrefix;
     }
     private readonly Channel<Request> queue = Channel.CreateBounded<Request>(128);
     private readonly CancellationTokenSource shutdown = new();
@@ -114,7 +118,15 @@ public sealed partial class PuliEngine : IAsyncDisposable
     // The scheduler owns one immutable copy of the first chunk, separate from
     // pageable and ring KV. Always re-evaluate at least the last prompt token.
     private int[] prefix = [];
-    private void RestorePrefixes(Request?[] slots, bool buildSnapshot)
+    private void SavePrefix(int slot, int length)
+    {
+        draft?.CopyPrefix(slot, options.Slots, length);
+        forward.Meta[0] = length;
+        forward.Meta[2] = slot;
+        forward.CopyPrefixes(1, length, save: true);
+    }
+
+    private int RestorePrefixes(Request?[] slots, bool buildSnapshot, bool single = false)
     {
         int Restore()
         {
@@ -146,13 +158,18 @@ public sealed partial class PuliEngine : IAsyncDisposable
         }
         int first = Restore();
         if (!buildSnapshot || first < 0)
-            return;
+            return -1;
         // Build the snapshot before other prompts in this burst. A slot
         // restored above already owns an independent copy of the old prefix.
         var leader = slots[first]!;
         int length = Math.Min(options.PrefixCapacity, leader.Tokens.Length - 1);
         if (length < 16)
-            return;
+            return -1;
+        // A lone short prompt fits in one submission including its final
+        // token. Save its KV after selection instead of launching a second
+        // full forward pass. Tiny draft budgets skip the history update.
+        if (single && leader.Tokens.Length <= options.BatchTokens && (draft == null || leader.Limit >= 3))
+            return first;
         prefix = leader.Tokens[..length];
         for (int j = 0; j < length; j++)
         {
@@ -165,13 +182,11 @@ public sealed partial class PuliEngine : IAsyncDisposable
         {
             draft.Add(first, 0, 0, length);
             draft.Run(length, 0, [], 0);
-            draft.CopyPrefix(first, options.Slots, length);
         }
-        forward.Meta[0] = length;
-        forward.Meta[2] = first;
-        forward.CopyPrefixes(1, length, save: true);
+        SavePrefix(first, length);
         leader.Position = length;
         Restore();
+        return -1;
     }
     /// <summary>Load one weight set on a background thread. Cancellation is checked between layers.</summary>
     public static Task<PuliEngine> LoadAsync(EngineOptions options, CancellationToken cancellationToken = default) =>
@@ -288,13 +303,14 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         active--;
                     }
                 }
+                int snapshot = -1;
                 if (active < slots.Length && Admit() && options.PrefixCache)
                 {
-                    RestorePrefixes(slots, buildSnapshot: true);
+                    snapshot = RestorePrefixes(slots, buildSnapshot: true, single: active == 1);
                     // Prefix copies and prefill can outlast an incoming burst.
                     // Fill free slots once more without waiting or building a
                     // second snapshot ahead of requests already decoding.
-                    if (active < slots.Length && Admit())
+                    if (snapshot < 0 && active < slots.Length && Admit())
                         RestorePrefixes(slots, buildSnapshot: false);
                 }
                 int rows = 0, outputs = 0, groups = 0;
@@ -370,6 +386,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         r.Lookup ??= new(r.Tokens, r.Limit);
                     if (heads > 1)
                         Interlocked.Add(ref proposed, heads - 1);
+                    int before = r.Generated;
                     for (int i = start; i < start + heads; i++)
                     {
                         // Draw only for reachable rows. A rejected suffix must
@@ -412,6 +429,10 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         }
                         Interlocked.Increment(ref accepted);
                     }
+                    // Widen only after a long verified prefix. Return to the
+                    // cheaper tile when the request becomes less predictable.
+                    if (draft != null)
+                        r.VerifiedPrefix = Math.Max(0, r.Generated - before - 1);
                 }
                 if (draft != null)
                 {
@@ -436,7 +457,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                                 var block = proposals.Slice(slot * options.VerificationLimit, r.DraftCount);
                                 if (r.Lookup == null || r.Lookup.Propose(block, minimumMatch: 8) != block.Length)
                                 {
-                                    width = Math.Min(perSlot - 1, options.ProposalLimit);
+                                    width = options.DraftWidth(active, perSlot, r.VerifiedPrefix);
                                     r.DraftCount = Math.Min(r.DraftCount, width);
                                     anchor = r.Next;
                                 }
@@ -452,6 +473,15 @@ public sealed partial class PuliEngine : IAsyncDisposable
                         row += n;
                     }
                     draft.Run(rows, width, proposals, options.VerificationLimit, path);
+                }
+                if (snapshot >= 0)
+                {
+                    var leader = slots[snapshot]!;
+                    if (!leader.Cancel.IsCancellationRequested && leader.Generated == 1)
+                    {
+                        prefix = leader.Tokens[..^1];
+                        SavePrefix(snapshot, prefix.Length);
+                    }
                 }
             }
         }
