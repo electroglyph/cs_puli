@@ -20,7 +20,31 @@ The worker baseline was collected during development before the final native-onl
 
 [Reproduce both paths](../../tools/DraftProbe/README.md#read-and-share-results) or regenerate the individual summaries from the repository root.
 
-```sh
+```bash
 python3 tools/DraftProbe/suite_summary.py benchmarks/{cuda-draft-worker/,}dflash-suite-cuda0.jsonl
 python3 tools/DraftProbe/parallel_summary.py benchmarks/{cuda-draft-worker/,}dflash-parallel-cuda0.jsonl
+```
+
+## When does drafting beat the target alone?
+
+This separate test uses a 512-row batch, a 16-row verification budget and 96 output tokens per request. Each concurrency level runs three bursts with rotating prompts. Throughput includes prefill and divides total output by total burst time. The [raw timings and token checks](summary.csv) compare each request against both a single-request reference and the same burst without DFlash.
+
+| Requests | Target only tok/s | Native DFlash tok/s | Change |
+|---:|---:|---:|---:|
+| 4 | 233.7 | 304.4 | +30.3% |
+| 6 | 312.4 | 342.2 | +9.5% |
+| 8 | 376.4 | 400.8 | +6.5% |
+
+All 54 drafted outputs matched both references. Drafting helped through eight active requests on this mix. The earlier worker cutoff at six would skip useful proposals here.
+
+Use the [model paths](../draft-comparison/method.md#reproduction) for `model` and `v1` and a Release build of DraftProbe.
+
+```bash
+unset PULI_TREE PULI_PROFILE PULI_DRAFT_DEVICE PULI_DRAFT_EAGER
+out=artifacts/native-crossover
+mkdir -p "$out"
+for mode in 0 1; do
+    tools/DraftProbe/bin/Release/net11.0/DraftProbe crossover "$model" cuda 0 "$v1" "$mode" 4 6 8 > "$out/cuda0-$mode.jsonl"
+done
+python3 tools/DraftProbe/bypass_summary.py "$out" --pair cuda0
 ```

@@ -45,7 +45,7 @@ The comparison accepts distinct combinations of GPU, backend and draft path from
 
 ## Single-sequence diagnostic probe
 
-Build the target backend and run from the cs_puli root. For BF16 or worker tests use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the original BF16 model under `~/LLM`. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
+Build the target backend and run from the cs_puli root. For BF16 or worker tests use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The diagnostic probe defaults to G64 v2 under `~/LLM`. The reference mode defaults to the original BF16 model. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
 
 ```sh
 dotnet build tools/DraftProbe -c Release

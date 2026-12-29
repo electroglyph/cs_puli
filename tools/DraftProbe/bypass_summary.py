@@ -1,4 +1,5 @@
 """Check crossover logs against single-request and same-burst greedy references."""
+import argparse
 import csv
 import json
 import sys
@@ -22,7 +23,8 @@ def summarize(directory, device, cutoff, levels):
         for r in b["results"] if r["Name"] in MIX
     }
     check(set(reference) == set(MIX), f"Missing references for {device}")
-    for mode in (0, 1, cutoff):
+    modes = (0, 1) if cutoff is None else (0, 1, cutoff)
+    for mode in modes:
         bursts = read(directory / f"{device}-{mode}.jsonl")
         check(len(bursts) == 3 * len(levels), f"Incomplete sweep for {device}/{mode}")
         for n in levels:
@@ -62,10 +64,20 @@ def summarize(directory, device, cutoff, levels):
 
 
 if __name__ == "__main__":
-    root = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--pair", choices=["cuda0", "vulkan0", "vulkan1"],
+                        help="Compare target-only and normal drafting without a cutoff trial")
+    args = parser.parse_args()
+    root = args.directory
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["device", "requests", "mode", "outputs", "exact_single", "exact_batch",
                      "proposed", "accepted", "seconds1", "seconds2", "seconds3", "output_tps"])
+    if args.pair:
+        levels = sorted({r["parallel"] for r in read(root / f"{args.pair}-0.jsonl")})
+        check(levels, "Empty concurrency sweep")
+        writer.writerows(summarize(root, args.pair, None, levels))
+        sys.exit(0)
     writer.writerows(summarize(root, "cuda0", 6, (4, 5, 6, 7, 8, 12, 16)))
     for gpu in ("vulkan1", "vulkan0"):
         writer.writerows(summarize(root, gpu, 9, (6, 8, 12, 16)))

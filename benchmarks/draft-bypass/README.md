@@ -1,6 +1,6 @@
 # DFlash crossover under parallel load
 
-These CUDA results used the Python worker. For that configuration, set `export PULI_DRAFT_DEVICE=0` after clearing overrides for CUDA runs only. Leave it unset for native CUDA and Vulkan. Retest tuning choices with the active drafter.
+These CUDA results used the Python worker. For that configuration, set `export PULI_DRAFT_DEVICE=0` after clearing overrides for CUDA runs only. Leave it unset for native CUDA and Vulkan. See the [native CUDA comparison](../cuda-draft-worker/README.md#when-does-drafting-beat-the-target-alone) before choosing a cutoff.
 
 The engine can keep DFlash resident and stop issuing draft queries when enough requests are active. Set `EngineOptions.DraftBypassAt` in C# or pass `--draft-bypass-at N` with `--draft`. Zero leaves existing behavior intact. Choose a threshold from two through the configured slot count.
 
