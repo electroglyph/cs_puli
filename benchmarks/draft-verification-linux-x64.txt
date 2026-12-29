@@ -1,0 +1,97 @@
+DFlash checkpoint: electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64 @ 754662d2bdbd0ae561fa8602b3f3b250dbbffee8
+
+RTX 3090 Ti / cuda / long
+Cuda device 0, 2263 input tokens, loaded in 4.88s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,2.553,50.13,1223.70,0.00,24.38,26.40
+2,1,128,2.545,50.30,1223.71,0.00,24.31,24.56
+3,1,128,2.552,50.15,1225.40,0.00,24.47,25.02
+Accepted 216 of 957 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+RTX 3090 Ti / cuda / short
+Cuda device 0, 159 input tokens, loaded in 5.10s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,1.312,97.58,91.99,0.01,19.83,25.98
+2,1,128,1.294,98.94,92.02,0.00,20.03,22.01
+3,1,128,1.291,99.15,94.40,0.00,19.83,19.99
+Accepted 198 of 1053 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+RTX 3090 Ti / cuda / chat
+Cuda device 0, 159 input tokens, loaded in 4.87s
+Accepted 66 of 351 proposed tokens.
+Verified history supplied 0 proposal blocks.
+128 generated, first token 0.099s, decode 104.89 tokens/s
+
+RTX 3090 Ti / vulkan / long
+Vulkan 1: NVIDIA GeForce RTX 3090 Ti
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 1, 2263 input tokens, loaded in 3.01s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,2.611,49.02,1170.36,0.00,27.03,28.06
+2,1,128,2.617,48.91,1181.90,0.00,26.93,27.37
+3,1,128,2.625,48.76,1183.49,0.00,27.00,27.34
+Accepted 216 of 1113 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+RTX 3090 Ti / vulkan / short
+Vulkan 1: NVIDIA GeForce RTX 3090 Ti
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 1, 159 input tokens, loaded in 2.98s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,1.387,92.27,87.76,0.01,23.34,24.33
+2,1,128,1.359,94.17,86.14,0.00,21.89,22.25
+3,1,128,1.363,93.90,87.92,0.00,21.80,22.52
+Accepted 201 of 1200 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+RTX 3090 Ti / vulkan / chat
+Vulkan 1: NVIDIA GeForce RTX 3090 Ti
+FP16 subgroups on, matrix tile 16
+Register matrix path 18
+Native Vulkan DFlash-2 INT4 G64, matrix tile 16
+Vulkan device 1, 159 input tokens, loaded in 2.94s
+Accepted 67 of 400 proposed tokens.
+Verified history supplied 0 proposal blocks.
+128 generated, first token 0.093s, decode 93.49 tokens/s
+
+Arc A770 / vulkan / long
+Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
+FP16 subgroups on, matrix tile 8
+Register matrix path 19
+Native Vulkan DFlash-2 INT4 G64, matrix tile 8
+Vulkan device 0, 2263 input tokens, loaded in 4.29s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,6.220,20.58,3351.00,0.00,53.92,54.25
+2,1,128,6.224,20.57,3363.44,0.00,53.59,54.19
+3,1,128,6.223,20.57,3357.67,0.00,53.79,54.63
+Accepted 216 of 1113 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+Arc A770 / vulkan / short
+Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
+FP16 subgroups on, matrix tile 8
+Register matrix path 19
+Native Vulkan DFlash-2 INT4 G64, matrix tile 8
+Vulkan device 0, 159 input tokens, loaded in 3.49s
+run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+1,1,128,2.581,49.59,232.82,0.00,40.90,41.35
+2,1,128,2.619,48.88,234.40,0.00,41.91,43.69
+3,1,128,2.614,48.96,240.58,0.00,40.35,42.10
+Accepted 201 of 1200 proposed tokens.
+Verified history supplied 0 proposal blocks.
+
+Arc A770 / vulkan / chat
+Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
+FP16 subgroups on, matrix tile 8
+Register matrix path 19
+Native Vulkan DFlash-2 INT4 G64, matrix tile 8
+Vulkan device 0, 159 input tokens, loaded in 4.16s
+Accepted 67 of 400 proposed tokens.
+Verified history supplied 0 proposal blocks.
+128 generated, first token 0.279s, decode 54.14 tokens/s

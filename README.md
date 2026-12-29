@@ -6,7 +6,7 @@ Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs
 
 Measured on Linux on December 29, 2026 with the [Puli DFlash-2 INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Both prompts ask for a lighthouse story. The longer prompt adds filler before the request.
 
-| GPU | Backend | Prompt tokens | Prefill (tokens/sec) | Generation (tokens/sec) |
+| GPU | Backend | Prompt tokens | Prefill (tokens/sec) | DFlash generation (tokens/sec) |
 |---|---|---:|---:|---:|
 | RTX 3090 Ti | CUDA | 2,263 | 1,849.3 | 95.7 |
 | RTX 3090 Ti | Vulkan | 2,263 | 1,914.7 | 88.2 |
@@ -19,6 +19,8 @@ Each rate is the median of three runs after warmup, with one request at a time, 
 
 - **Effective prefill** divides the full prompt token count by seconds to the first generated token. It includes scheduling and first-token selection.
 - **Generation** divides the remaining generated tokens by elapsed seconds after the first token. It includes drafting and verification.
+
+The [CLI logs](benchmarks/draft-verification-linux-x64.txt) show accepted DFlash proposals for every benchmark and a separate chat run on each backend. Prompt lookup supplied no proposals.
 
 [Reproduce the benchmarks](docs/runtime.md#reproduce-the-benchmarks) · [Run timings and calculated rates](benchmarks/draft-prefill-generation-linux-x64.csv)
 

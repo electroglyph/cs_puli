@@ -171,3 +171,12 @@ args=(--backend "$backend" --device "$device" --draft "$draft" --profile stream
 ```
 
 The CLI's `output_tokens_per_s` includes prefill. To reproduce the separate rates, convert `mean_ttft_ms` to seconds and split `wall_s` at that point.
+
+To check the drafter independently with the CLI decode timer, run the short prompt directly.
+
+```bash
+./puli chat 'Write a story about a lighthouse.' --backend "$backend" --device "$device" \
+    --draft "$draft" --profile stream --max 128
+```
+
+Check stderr for accepted proposals and the number of blocks supplied by verified history. When the latter is zero, all accepted proposals came from DFlash. The benchmark reports totals across timed runs after subtracting warmup. Chat reports a single request without warmup. The [captured logs](../benchmarks/draft-verification-linux-x64.txt) include both.
