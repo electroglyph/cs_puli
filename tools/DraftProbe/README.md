@@ -92,7 +92,13 @@ One timed pass per prompt and length, up to 128 generated tokens. All 24 compari
 
 ## Cold prefix snapshots
 
-The [Arc prefix-miss measurements](../../benchmarks/prefix-miss-arc-linux-x64.csv) compare cold snapshot creation with and without DFlash. Both builds used the same target and G64 assistant as the scheduler benchmark. Each mode used a fresh Vulkan engine with prefix caching enabled, four slots, a 512-row batch and the default cache size.
+The [Arc prefix-miss measurements](../../benchmarks/prefix-miss-arc-linux-x64.csv) and [Radeon prefix-miss measurements](../../benchmarks/prefix-miss-radeon-8060s-linux-x64.csv) compare cold snapshot creation with and without DFlash. Both builds used the same target and G64 assistant as the scheduler benchmark. Each mode used a fresh Vulkan engine with prefix caching enabled, four slots, a 512-row batch and the default cache size.
+
+Use the same variables as the production suite. The revision argument labels the CSV. To measure an earlier checkout, build it with the same `prefix` probe.
+
+```bash
+dotnet "$probe" prefix "$model" "$backend" "$device" "$draft" "$(git rev-parse --short HEAD)"
+```
 
 For each scene index from zero through five, the probe used the raw prompt below. It called `GenerateAsync(tokens, 8)` with greedy defaults. Scene zero warmed the engine. The remaining scenes changed a token near the start to force misses. The probe confirmed that `ReusedPromptTokens` stayed zero and compared the complete output IDs across builds.
 
@@ -105,7 +111,7 @@ Prefill measures elapsed time from submission to the first emitted token. The en
 
 ## Target-only attention comparison
 
-The [target-only parallel trial](../../benchmarks/target-parallel-linux-x64.csv) isolates decode on a warmed shared prefix. Its rates use wall time including prefix restoration. The trial tested split grouped attention before the final CUDA scale-table tuning. It covers eight and sixteen requests on each local backend. The sixteen-row split slowed CUDA and did not improve Arc. Only RTX Vulkan retained it on this hardware. Set the device, backend and request count from the corresponding row.
+The [target-only parallel trial](../../benchmarks/target-parallel-linux-x64.csv) isolates decode on a warmed shared prefix. Its rates use wall time including prefix restoration. The trial tested split grouped attention before the final CUDA scale-table tuning. It covers eight and sixteen requests on each local backend. The sixteen-row split slowed CUDA and did not improve Arc. Of those three backends, only RTX Vulkan retained the sixteen-row split. Radeon already used split attention at both trial sizes in `cb28071`. Its two revisions compare complete builds, including the newer packed scales. Set the device, backend and request count from the corresponding row.
 
 ```bash
 {
