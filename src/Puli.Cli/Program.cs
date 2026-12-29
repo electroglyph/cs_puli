@@ -21,6 +21,7 @@ if (args.Length == 0 || args[0] is "help" or "-h" or "--help")
       --strength LEVEL        low, medium, high, xhigh
       --draft PATH          DFlash-2 assistant directory (CUDA 6, Vulkan 7 proposals)
       --lookahead 0         Verify up to 15 proposed continuation tokens per step
+      --interactive         Keep chat loaded for independent prompts, one per line
       --prefix              Reuse the first prompt chunk across requests
       --raw                 Include generated control tokens
       --parallel 1          Bench request count
@@ -43,7 +44,7 @@ try
     for (int i = 1; i < args.Length; i++)
     {
         string arg = args[i];
-        if (arg is "--raw" or "--prefix")
+        if (arg is "--raw" or "--prefix" or "--interactive")
             flags.Add(arg, "true");
         else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft")
         {
@@ -85,7 +86,10 @@ try
             Console.WriteLine("Checkpoint hashes verified.");
         return 0;
     }
-    if (prompt == null)
+    bool interactive = flags.ContainsKey("--interactive");
+    if (interactive && (command != "chat" || prompt != null))
+        throw new ArgumentException("Use chat --interactive without a prompt argument.");
+    if (!interactive && prompt == null)
         throw new ArgumentException("Missing prompt. See --help.");
     if (prompt == "-")
         prompt = await Console.In.ReadToEndAsync(stop.Token);
@@ -104,13 +108,20 @@ try
     var sampling = new Sampling(float.Parse(Get("temperature", profile == "model" ? "1" : "0")), Number("seed", 42));
     var load = Stopwatch.StartNew();
     using var chat = new Chat(path);
-    int[] tokens = chat.Encode(command == "generate" ? prompt : Chat.Prompt(prompt, Get("strength", profile == "model" ? "xhigh" : "low")));
-    int available = Math.Min(131072, options.CacheTokens) - tokens.Length;
-    int limit = Number("max", command == "bench" ? 64 : profile == "packed" ? available : Math.Min(profile == "model" ? 4096 : 512, available));
-    if (tokens.Length == 0 || limit < 1 || (long)tokens.Length + limit > Math.Min(131072, options.CacheTokens))
-        throw new ArgumentException("Empty or oversized request. Check --cache and --max.");
+    (int[] Tokens, int Limit) Encode(string text)
+    {
+        string strength = Get("strength", profile == "model" ? "xhigh" : "low");
+        int[] input = chat.Encode(command == "generate" ? text : Chat.Prompt(text, strength));
+        int available = Math.Min(131072, options.CacheTokens) - input.Length;
+        int budget = Number("max", command == "bench" ? 64 : profile == "packed" ? available : Math.Min(profile == "model" ? 4096 : 512, available));
+        if (input.Length == 0 || budget < 1 || budget > available)
+            throw new ArgumentException("Empty or oversized request. Check --cache and --max.");
+        return (input, budget);
+    }
+    var (tokens, limit) = interactive ? (Array.Empty<int>(), 0) : Encode(prompt!);
     await using var engine = await PuliEngine.LoadAsync(options, stop.Token);
-    Console.Error.WriteLine($"{backend} device {options.DeviceIndex}, {tokens.Length} input tokens, loaded in {load.Elapsed.TotalSeconds:F2}s");
+    string description = interactive ? "independent prompts" : $"{tokens.Length} input tokens";
+    Console.Error.WriteLine($"{backend} device {options.DeviceIndex}, {description}, loaded in {load.Elapsed.TotalSeconds:F2}s");
     void ReportLookup(long proposed = 0, long accepted = 0, long lookupBlocks = 0)
     {
         if (options.Lookahead != 0 || options.DraftPath != null)
@@ -156,35 +167,58 @@ try
             Console.Error.WriteLine($"Reused {engine.ReusedPromptTokens - before} prompt tokens across timed runs.");
         return 0;
     }
-    var decoder = chat.CreateDecoder(command == "generate" || flags.ContainsKey("--raw"));
-    var timer = Stopwatch.StartNew();
-    if (profile == "packed")
+    async Task Respond(int[] tokens, int limit)
     {
-        var answer = await engine.GeneratePackedAsync(chat, tokens, limit, stop.Token);
-        double seconds = timer.Elapsed.TotalSeconds;
-        ReportLookup();
-        foreach (var token in answer)
-            Console.Write(decoder.Push(token));
+        long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens, lookupBlocks = engine.DraftLookupBlocks;
+        var decoder = chat.CreateDecoder(command == "generate" || flags.ContainsKey("--raw"));
+        var timer = Stopwatch.StartNew();
+        if (profile == "packed")
+        {
+            var answer = await engine.GeneratePackedAsync(chat, tokens, limit, stop.Token);
+            double seconds = timer.Elapsed.TotalSeconds;
+            ReportLookup(proposed, accepted, lookupBlocks);
+            foreach (var token in answer)
+                Console.Write(decoder.Push(token));
+            Console.WriteLine(decoder.Finish());
+            if (!decoder.Visible)
+                Console.Error.WriteLine("No final answer within token budget.");
+            Console.Error.WriteLine($"{answer.Length} generated, buffered answer in {seconds:F3}s, {answer.Length / seconds:F2} tokens/s including prefill");
+            return;
+        }
+        int generated = 0;
+        double firstTime = 0;
+        await foreach (int id in engine.GenerateAsync(tokens, limit, sampling, stop.Token))
+        {
+            if (generated++ == 0)
+                firstTime = timer.Elapsed.TotalSeconds;
+            Console.Write(decoder.Push(id));
+        }
         Console.WriteLine(decoder.Finish());
         if (!decoder.Visible)
             Console.Error.WriteLine("No final answer within token budget.");
-        Console.Error.WriteLine($"{answer.Length} generated, buffered answer in {seconds:F3}s, {answer.Length / seconds:F2} tokens/s including prefill");
-        return 0;
+        double duration = timer.Elapsed.TotalSeconds - firstTime;
+        ReportLookup(proposed, accepted, lookupBlocks);
+        Console.Error.WriteLine($"{generated} generated, first token {firstTime:F3}s, decode {(generated > 1 ? (generated - 1) / duration : 0):F2} tokens/s");
     }
-    int generated = 0;
-    double firstTime = 0;
-    await foreach (int id in engine.GenerateAsync(tokens, limit, sampling, stop.Token))
+    if (!interactive)
+        await Respond(tokens, limit);
+    else
     {
-        if (generated++ == 0)
-            firstTime = timer.Elapsed.TotalSeconds;
-        Console.Write(decoder.Push(id));
+        Console.Error.WriteLine("Enter one independent prompt per line. Use /quit to exit.");
+        while (!stop.IsCancellationRequested)
+        {
+            if (!Console.IsInputRedirected) Console.Error.Write("> ");
+            string? line = await Console.In.ReadLineAsync(stop.Token);
+            if (line is null or "/quit") break;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try { (tokens, limit) = Encode(line); }
+            catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); continue; }
+            long before = engine.ReusedPromptTokens;
+            await Respond(tokens, limit);
+            if (options.PrefixCache)
+                Console.Error.WriteLine($"Reused {engine.ReusedPromptTokens - before} prompt tokens.");
+        }
     }
-    Console.WriteLine(decoder.Finish());
-    if (!decoder.Visible)
-        Console.Error.WriteLine("No final answer within token budget.");
-    double duration = timer.Elapsed.TotalSeconds - firstTime;
-    ReportLookup();
-    Console.Error.WriteLine($"{generated} generated, first token {firstTime:F3}s, decode {(generated > 1 ? (generated - 1) / duration : 0):F2} tokens/s");
     return 0;
 }
 catch (OperationCanceledException) { return 130; }
