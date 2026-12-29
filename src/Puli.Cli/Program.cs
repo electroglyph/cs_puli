@@ -26,6 +26,7 @@ if (args.Length == 0 || args[0] is "help" or "-h" or "--help")
       --prefix              Reuse the first prompt chunk across requests
       --raw                 Include generated control tokens
       --parallel 1          Bench request count
+      --bench-date DATE     Fix the bench prompt date (yyyy-MM-dd)
       --runs 3              Timed repetitions after warmup
     Chat and bench apply the text chat template. Generate accepts preformatted text.
     Bench defaults to stream and generate defaults to model. An explicit temperature
@@ -47,7 +48,7 @@ try
         string arg = args[i];
         if (arg is "--raw" or "--prefix" or "--interactive")
             flags.Add(arg, "true");
-        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft" or "--draft-bypass-at")
+        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft" or "--draft-bypass-at" or "--bench-date")
         {
             if (++i >= args.Length)
                 throw new ArgumentException($"Missing value for {arg}");
@@ -108,12 +109,20 @@ try
     if (parallel is < 1 or > 128 || runs < 1)
         throw new ArgumentException("Expected 1..128 requests and positive runs.");
     var sampling = new Sampling(float.Parse(Get("temperature", profile == "model" ? "1" : "0")), Number("seed", 42));
+    DateOnly? benchDate = null;
+    if (flags.TryGetValue("--bench-date", out string? dateText))
+    {
+        if (command != "bench" || !DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date))
+            throw new ArgumentException("Use --bench-date yyyy-MM-dd with bench.");
+        benchDate = date;
+    }
     var load = Stopwatch.StartNew();
     using var chat = new Chat(path);
     (int[] Tokens, int Limit) Encode(string text)
     {
         string strength = Get("strength", profile == "model" ? "xhigh" : "low");
-        int[] input = chat.Encode(command == "generate" ? text : Chat.Prompt(text, strength));
+        int[] input = chat.Encode(command == "generate" ? text : Chat.Prompt(text, strength, benchDate));
         int available = Math.Min(131072, options.CacheTokens) - input.Length;
         int budget = Number("max", command == "bench" ? 64 : profile == "packed" ? available : Math.Min(profile == "model" ? 4096 : 512, available));
         if (input.Length == 0 || budget < 1 || budget > available)

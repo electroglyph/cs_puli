@@ -26,10 +26,10 @@ TASKS = {
 }
 
 
-def summarize(mode):
+def summarize(mode, devices=DEVICES, logs=LOGS):
     reference = None
-    for suffix, (gpu, backend) in DEVICES.items():
-        path = LOGS / f"dflash-{mode}-{suffix}.jsonl"
+    for suffix, (gpu, backend) in devices.items():
+        path = logs / f"dflash-{mode}-{suffix}.jsonl"
         if mode == "suite":
             with path.open() as source:
                 workload = [(r["mode"], r["run"], r["name"], r["text"], r["input"]) for r in map(json.loads, source)]
@@ -48,10 +48,9 @@ def summarize(mode):
             yield {"gpu": gpu, **row}
 
 
-def prefill():
-    log = (LOGS / "draft-verification-linux-x64.txt").read_text()
+def prefill(log, devices=DEVICES):
     for kind, tokens in (("long", 2263), ("short", 159)):
-        for gpu, backend in DEVICES.values():
+        for gpu, backend in devices.values():
             title = f"{gpu} / {backend.lower()} / {kind}"
             blocks = [s for s in log.split("\n\n") if s.startswith(title + "\n")]
             if len(blocks) != 1 or f", {tokens} input tokens," not in blocks[0]:
@@ -90,12 +89,8 @@ def table(document, heading, header, rows):
     return document[:start] + "\n".join(lines) + document[end:]
 
 
-def report():
-    suite = list(summarize("suite"))
-    parallel = list(summarize("parallel"))
-    timings = list(prefill())
-    labels = {(gpu, backend.lower()): f"{gpu} {backend}" for gpu, backend in DEVICES.values()}
-    doc = (ROOT / "README.md").read_text()
+def render(doc, devices, suite, parallel, timings):
+    labels = {(gpu, backend.lower()): f"{gpu} {backend}" for gpu, backend in devices.values()}
     fields = ["prefill_tok_s", "generation_tok_s", "median_request_generation_tok_s", "end_to_end_tok_s"]
     # At 16 requests all verification rows are occupied by target tokens.
     bursts = [[labels[r["gpu"], r["backend"].lower()], r["parallel"],
@@ -113,12 +108,20 @@ def report():
     inputs = []
     for length in (159, 2263):
         cells = [f"{length:,}"]
-        for gpu, backend in DEVICES.values():
+        for gpu, backend in devices.values():
             value = median(float(r["prefill_tokens_per_s"]) for r in timings
                            if (r["gpu"], r["backend"], r["prompt_tokens"]) == (gpu, backend, length))
             cells.append(f"{value:,.1f}")
         inputs.append(cells)
     doc = table(doc, "DFlash prefill", ["Prompt tokens", *labels.values()], inputs)
+    return doc
+
+
+def report():
+    suite = list(summarize("suite"))
+    parallel = list(summarize("parallel"))
+    timings = list(prefill((LOGS / "draft-verification-linux-x64.txt").read_text()))
+    doc = render((ROOT / "README.md").read_text(), DEVICES, suite, parallel, timings)
     return {LOGS / "dflash-suite-linux-x64.csv": as_csv(suite),
             LOGS / "dflash-parallel-linux-x64.csv": as_csv(parallel),
             LOGS / "draft-prefill-generation-linux-x64.csv": as_csv(timings),
