@@ -99,4 +99,4 @@ The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 dr
 
 On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
 
-The launcher enables tree verification. Set `PULI_TREE=0` for the linear width-15 verifier used in the shared benchmarks. See the [Radeon tuning history](docs/radeon.md) for the separate tree experiments.
+The launcher enables tree verification at width 15, which reached **62.2 tokens/sec** on the [same 11-prompt suite](docs/radeon.md#launcher-settings-on-the-11-prompt-suite). Pass `--lookahead 0` for adaptive tree verification (57.1 tokens/sec). Set `PULI_TREE=0` to use the linear verifier from the shared tables.
