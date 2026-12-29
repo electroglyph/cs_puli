@@ -2,6 +2,18 @@ using Puli;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+if (args is ["anchors", ..])
+{
+    Anchors.Run(args[1..]);
+    return;
+}
+
+if (args is ["compare", ..])
+{
+    await Comparison.Run(args[1..]);
+    return;
+}
+
 if (args is ["parallel", ..])
 {
     await ParallelSuite.Run(args[1..]);
