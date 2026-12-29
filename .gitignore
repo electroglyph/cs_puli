@@ -6,3 +6,4 @@ artifacts/
 *.user
 *.st
 __pycache__/
+/plan.md

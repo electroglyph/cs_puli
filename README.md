@@ -116,7 +116,7 @@ Reuse the engine across requests. Pass prior question/answer pairs to `Chat.Prom
 - With at least 16 rows, the Arc attention kernel shares 64 cached positions across eight query heads. Queries and softmax weights enter matrix operations as FP16. The running maximum, denominator and output sums use FP32. Single-row decode streams pairs of positions per subgroup. It uses four partitions from position 384 and six from 1,536. At 8,192 the 13 full-context layers switch to 32 partitions sharing K/V across eight heads. Sliding layers stay at six because they read at most 2,048 positions. Batches of two to eight rows retain the 16-partition schedule from position 384. Both paths use the same page tables, sliding rings and causal limits.
 - Vulkan and CUDA decode Q4 as `(code - 7.5) * scale`. Using half-precision values near 512 makes the midpoint representable. Earlier fast paths rounded the midpoint to 8, which can change continuations even with the same seed.
 - Set `PULI_PROFILE=1` for instrumented GPU times on the first submission in each row-count bucket. Vulkan timestamps require queue support. Set `PULI_NO_DIRECT=1`, `PULI_NO_MATRIX=1` or `PULI_PORTABLE=1` for progressively more conservative Vulkan paths. Unset these variables for normal measurements.
-- The project serves this text checkpoint on one GPU per engine. Tool rendering, multi-GPU routing and automatic memory sizing remain outside the current implementation. [plan.md](plan.md) records the initial design.
+- The project serves this text checkpoint on one GPU per engine. Tool rendering, multi-GPU routing and automatic memory sizing remain outside the current implementation.
 
 ## Verification
 
