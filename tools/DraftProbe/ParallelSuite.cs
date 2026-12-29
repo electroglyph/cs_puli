@@ -24,6 +24,7 @@ internal static class ParallelSuite
     {
         if (args.Length != 4)
             throw new ArgumentException("parallel MODEL BACKEND DEVICE DRAFT");
+        string draftHash = Suite.DraftHash(args[3]);
         var options = new EngineOptions(args[0], Enum.Parse<Backend>(args[1], true), int.Parse(args[2]),
             Slots: 8, BatchTokens: 128, DraftPath: args[3]) { DisableDraftLookup = true };
         using var chat = new Chat(args[0]);
@@ -54,6 +55,7 @@ internal static class ParallelSuite
                         results.Any(r => r.Ids.Count < 2) || (parallel < 16 && proposed == 0))
                         throw new InvalidOperationException("Invalid parallel benchmark");
                     Console.WriteLine(JsonSerializer.Serialize(new {
+                        draft_sha256 = draftHash,
                         backend = config.Backend.ToString(), device = config.DeviceIndex, slots, parallel,
                         run, offset, proposed, accepted, results
                     }));

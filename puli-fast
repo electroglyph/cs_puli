@@ -2,7 +2,7 @@
 # Greedy streaming with the local INT4 assistant on the Radeon 8060S.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-draft="${PULI_DRAFT:-$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64}"
+draft="${PULI_DRAFT:-$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2}"
 export PULI_TREE="${PULI_TREE:-1}"
 if (( $# == 0 )); then
     set -- --interactive --prefix

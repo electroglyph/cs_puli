@@ -1,10 +1,10 @@
 # DFlash-2 greedy probe
 
-Build the target backend and run from the cs_puli root. Use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the original BF16 model under `~/LLM`. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
+Build the target backend and run from the cs_puli root. Use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the [QAT v2 checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2) under `~/LLM`. Override its directory with `--draft`. The optional `--reference` mode defaults to the original BF16 assistant.
 
 ```sh
 dotnet build tools/DraftProbe -c Release
-draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
+draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2"
 ~/.venv/bin/python -B tools/DraftProbe/probe.py --draft "$draft" --limit 256 --lengths 5 6 15 > /tmp/draft.jsonl
 python3 tools/DraftProbe/summary.py < /tmp/draft.jsonl
 ```
@@ -24,11 +24,11 @@ The `suite` mode uses `PuliEngine.GenerateAsync` and disables both prompt lookup
 ```bash
 dotnet build tools/DraftProbe -c Release
 model="$HOME/LLM/Loyal-Puli-1.5-30B"
-draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
+draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2"
 probe=tools/DraftProbe/bin/Release/net11.0/DraftProbe.dll
 backend=vulkan
 device=0
-tag=radeon-8060s
+tag=vulkan0
 out=artifacts/measurements
 mkdir -p "$out"
 unset PULI_TREE PULI_PROFILE PULI_DRAFT_DEVICE
@@ -38,11 +38,11 @@ python3 tools/DraftProbe/suite_summary.py "$out/dflash-suite-$tag.jsonl"
 
 Use a distinct `tag` for each GPU and backend pair. The shared comparison uses linear verification for all GPUs. The Radeon launcher enables tree verification by default. Its [separate tuning results](../../docs/radeon.md) cover that configuration.
 
-[Summary CSV](../../benchmarks/dflash-suite-linux-x64.csv) · [RTX CUDA runs](../../benchmarks/dflash-suite-cuda0.jsonl) · [RTX Vulkan runs](../../benchmarks/dflash-suite-vulkan1.jsonl) · [Arc Vulkan runs](../../benchmarks/dflash-suite-vulkan0.jsonl) · [Radeon Vulkan runs](../../benchmarks/dflash-suite-radeon-8060s.jsonl)
+[Summary CSV](../../benchmarks/dflash-suite-linux-x64.csv) · [RTX CUDA runs](../../benchmarks/dflash-suite-cuda0.jsonl) · [RTX Vulkan runs](../../benchmarks/dflash-suite-vulkan1.jsonl) · [Arc Vulkan runs](../../benchmarks/dflash-suite-vulkan0.jsonl)
 
-The checked-in runs used the INT4 G64 checkpoint at revision `754662d2bdbd0ae561fa8602b3f3b250dbbffee8`. Adjust the paths and device indices for your machine. The probe fixes the template date to 2026-12-28 for comparability with the original greedy probe. It uses low reasoning strength, greedy selection and a single active request. The generation cap is 128 tokens or 160 for the copy prompt. Tasks can stop earlier. Throughput counts emitted IDs, including control tokens. The cap can cut a response short.
+The checked-in runs used the INT4 G64 v2 checkpoint at revision `949d0b0ae93897c708bc64bcd556d359a930204a`. Adjust the paths and device indices for your machine. The probe fixes the template date to 2026-12-28 for comparability with the original greedy probe. It uses low reasoning strength, greedy selection and a single active request. The generation cap is 128 tokens or 160 for the copy prompt. Tasks can stop earlier. Throughput counts emitted IDs, including control tokens. The cap can cut a response short.
 
-The default mode records the starting width. After at least six proposals match in a single step, a lone request can use up to 15 proposals on the next step. The wide mode keeps its explicit width. Each JSON line includes the exact prompt, output IDs, time to first token and remaining seconds, plus counts of proposed and accepted tokens. The probe rejects any history lookup or prefix reuse. The summary compares every output ID to the first target run for that device. The `exact` column counts matching runs. Acceptance is the fraction of proposed IDs verified as matching, including rejected suffixes in the denominator.
+The default mode records the starting width. After at least six proposals match in a single step, a lone request can use up to 15 proposals on the next step. The wide mode keeps its explicit width. Before timing, the probe hashes the assistant weights. The report checks the `draft_sha256` field in every drafted run against the v2 weights. Each single-request JSON line includes the exact prompt, output IDs, time to first token and remaining seconds, plus counts of proposed and accepted tokens. The probe rejects any history lookup or prefix reuse. The summary compares every output ID to the first target run for that device. The `exact` column counts matching runs. Acceptance is the fraction of proposed IDs verified as matching, including rejected suffixes in the denominator.
 
 Per-task rates are medians. Pooled rates divide total input tokens by total time to first token and total subsequent output tokens by total generation time. Each task contributes its actual token count and time. The latter includes the assistant, verification, scheduler and request completion. Speedup compares generation against the same device and task with speculation off.
 
@@ -55,11 +55,15 @@ dotnet "$probe" parallel "$model" "$backend" "$device" "$draft" > "$out/dflash-p
 python3 tools/DraftProbe/parallel_summary.py "$out/dflash-parallel-$tag.jsonl"
 ```
 
-[Summary CSV](../../benchmarks/dflash-parallel-linux-x64.csv) · [RTX CUDA bursts](../../benchmarks/dflash-parallel-cuda0.jsonl) · [RTX Vulkan bursts](../../benchmarks/dflash-parallel-vulkan1.jsonl) · [Arc Vulkan bursts](../../benchmarks/dflash-parallel-vulkan0.jsonl) · [Radeon Vulkan bursts](../../benchmarks/dflash-parallel-radeon-8060s.jsonl)
+[Summary CSV](../../benchmarks/dflash-parallel-linux-x64.csv) · [RTX CUDA bursts](../../benchmarks/dflash-parallel-cuda0.jsonl) · [RTX Vulkan bursts](../../benchmarks/dflash-parallel-vulkan1.jsonl) · [Arc Vulkan bursts](../../benchmarks/dflash-parallel-vulkan0.jsonl)
 
 Each pass processes the same eight tasks in order (copy, Python, SQL, math, explanation, description, story and extraction). These tasks reach the 96-token budget. At concurrency 16 the burst includes two copies of each task. Requests share one engine and enter the queue together. The next burst starts when the last request finishes. The engine uses greedy decoding, a 128-row batch budget and eight slots through concurrency eight, then sixteen slots for the largest burst. The drafter uses its default width subject to the scheduler's shared verification budget. Prompt lookup and prefix caching are disabled.
 
-At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. RTX Vulkan also reported a slowdown and switched to narrower tiles during the 16-slot test. The raw measurements include that fallback.
+At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend.
+
+The v2 RTX Vulkan parallel log contains one mismatch against the single-request reference. In pass one at concurrency two, the story diverged at output index 55 (zero-based). The other two passes matched. The report preserves this run and warns about the mismatch.
+
+During the RTX Vulkan sweep the runtime reported a batch slowdown from 75.0 to 2,226.1 ms and switched to narrower tiles. The third eight-request burst took 3.108 seconds to deliver every first token. The measurements include the stall and subsequent fallback. The single-request suite also recorded a 3.646-second first token on one adaptive description run.
 
 The probe warms each concurrency level on a separate untimed burst. It runs three measured passes and reports the median of the pass rates. Each request records its first token and completion times in seconds from the start of its burst. Tokenization and loading are outside the timer.
 
@@ -92,7 +96,7 @@ One timed pass per prompt and length, up to 128 generated tokens. All 24 compari
 
 ## Cold prefix snapshots
 
-The [Arc prefix-miss measurements](../../benchmarks/prefix-miss-arc-linux-x64.csv) compare cold snapshot creation with and without DFlash. Both builds used the same target and G64 assistant as the scheduler benchmark. Each mode used a fresh Vulkan engine with prefix caching enabled, four slots, a 512-row batch and the default cache size.
+The [Arc prefix-miss measurements](../../benchmarks/prefix-miss-arc-linux-x64.csv) compare cold snapshot creation with and without DFlash. Both builds used the original G64 assistant. These historical results are separate from the v2 comparisons. Each mode used a fresh Vulkan engine with prefix caching enabled, four slots, a 512-row batch and the default cache size.
 
 For each scene index from zero through five, the probe used the raw prompt below. It called `GenerateAsync(tokens, 8)` with greedy defaults. Scene zero warmed the engine. The remaining scenes changed a token near the start to force misses. The probe confirmed that `ReusedPromptTokens` stayed zero and compared the complete output IDs across builds.
 

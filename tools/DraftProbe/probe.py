@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 LLM = Path.home() / 'LLM'
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--target', type=Path, default=LLM / 'Loyal-Puli-1.5-30B')
-parser.add_argument('--draft', type=Path, default=LLM / 'Muse-Glimmer-1.5-30B-assistant')
+parser.add_argument('--draft', type=Path)
 parser.add_argument('--limit', type=int, default=64, choices=range(2, 1025), metavar='2..1024')
 parser.add_argument('--lengths', type=int, nargs='+', default=[4, 6, 8, 15])
 parser.add_argument('--prompts', nargs='+', default=[
@@ -27,6 +27,9 @@ parser.add_argument('--reference', action='store_true', help='use the original B
 parser.add_argument('--device',type=int,default=0)
 parser.add_argument('--backend', choices=['cuda','vulkan'], default='cuda')
 args = parser.parse_args()
+if args.draft is None:
+    args.draft = LLM / ('Muse-Glimmer-1.5-30B-assistant' if args.reference else
+                        'Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64-v2')
 if not all(1 <= k <= 15 for k in args.lengths):
     parser.error('proposal lengths must be between 1 and 15')
 exe = ROOT/'bin/Release/net11.0/DraftProbe'

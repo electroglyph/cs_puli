@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Puli;
 
@@ -19,10 +20,18 @@ internal static class Suite
         ("Extraction", "Convert these records to a JSON array of objects with keys name, city and age. Output only JSON. Alice, Paris, 32; Bob, Rome, 29; Carla, Berlin, 41; David, London, 35; Eve, Oslo, 28; Fiona, Madrid, 52.")
     ];
 
+    // Identify the checkpoint by content before any timed request.
+    internal static string DraftHash(string directory)
+    {
+        using var weights = File.OpenRead(Path.Combine(directory, "model.safetensors"));
+        return Convert.ToHexStringLower(SHA256.HashData(weights));
+    }
+
     internal static async Task Run(string[] args)
     {
         if (args.Length != 4)
             throw new ArgumentException("suite MODEL BACKEND DEVICE DRAFT");
+        string draftHash = DraftHash(args[3]);
         var options = new EngineOptions(args[0], Enum.Parse<Backend>(args[1], true), int.Parse(args[2]),
             BatchTokens: 512) { DisableDraftLookup = true };
         using var chat = new Chat(args[0]);
@@ -55,6 +64,7 @@ internal static class Suite
                     throw new InvalidOperationException($"Invalid benchmark for {name}");
                 reference.TryAdd(name, ids.ToArray());
                 Console.WriteLine(JsonSerializer.Serialize(new {
+                    draft_sha256 = config.DraftPath == null ? null : draftHash,
                     backend = config.Backend.ToString(), device = config.DeviceIndex, mode, width = config.ProposalLimit,
                     run, name, text, input = prompt.Length, first, decode, proposed, accepted,
                     exact = ids.SequenceEqual(reference[name]), ids
