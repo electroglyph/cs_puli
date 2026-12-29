@@ -5,6 +5,12 @@ using System.Text.Json;
 // A private stdin/stdout bridge for the paired greedy benchmark.
 var options = new EngineOptions(args[0], Slots: 1, BatchTokens: 512, CacheTokens: 2048, Lookahead: 15);
 using var chat = new Chat(args[0]);
+if (args.Length > 1)
+{
+    Paired.Run(options with { Backend = Enum.Parse<Backend>(args[1], true), DeviceIndex = int.Parse(args[2]) }, chat, args[3],
+        int.Parse(args[4]), args[5..].Select(int.Parse).ToArray());
+    return;
+}
 using var model = new Forward(options, default);
 for (int page = 0; page < options.CacheTokens / 16; page++)
     model.Meta[options.PageBase + page] = page;

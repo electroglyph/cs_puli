@@ -78,6 +78,29 @@ Check(lookup.Propose(proposals) == 0, "Rejected continuation");
 Check(new PromptLookup([1, 2, 3, 1, 2, 4, 1, 2], 5).Propose(proposals) == 0, "Ambiguous bigram");
 Check(new PromptLookup([1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 16).Propose(proposals) == 15 &&
     proposals.SequenceEqual(Enumerable.Range(0, 15).Select(i => i % 2 + 1)), "Overlapping repeat");
+{
+    var wide = new EngineOptions("", Backend.Vulkan, Slots: 64, BatchTokens: 256,
+        CacheTokens: 32768, PrefixCache: true, DraftPath: "unused");
+    for (int layer = 0; layer < 52; layer++)
+    {
+        Check(wide.CacheMode(layer) == (layer % 4 == 3 ? 0 : 1), "Paged attention mode");
+        Check(wide.LayerCapacity(layer) == 32768, "Prefix staging follows the shared pages");
+    }
+    Check(wide.CacheBytes == 52L * (32768 + 256) * 1024, "Wide Vulkan target KV");
+    Check(wide.DraftRows == 34048, "Bounded drafter history, scratch and prefix");
+    var cuda = wide with { Backend = Backend.Cuda };
+    Check(cuda.CacheBytes - wide.CacheBytes == 39L * (64 * 2304 - 32768) * 1024, "CUDA ring sizing");
+    var small = wide with { Slots = 1, PrefixCache = false, DraftPath = null, CacheTokens = 2304 };
+    Check(small.CacheMode(0) == 2304 && small.CacheMode(3) == 0, "Keep rings at equal capacity");
+    Check((small with { CacheTokens = 2048 }).PagedSliding, "Sub-ring page pool");
+    Check(small.VulkanLoadBytes == (8L << 30) + small.CacheBytes, "Target-only budget");
+    long needed = (10L << 30) + wide.CacheBytes + 34048L * 20480;
+    wide.CheckVulkanBudget(needed);
+    bool refused = false;
+    try { wide.CheckVulkanBudget(needed - 1); }
+    catch (InvalidOperationException) { refused = true; }
+    Check(refused, "Reject insufficient Vulkan memory before loading weights");
+}
 Console.WriteLine("CPU tests passed");
 if (args.Length == 0) return;
 string path = args[0];
@@ -116,6 +139,9 @@ if (args.Contains("wide"))
         CacheTokens = 32768,
         PrefixCache = true
     };
+int draftIndex = Array.IndexOf(args, "draft");
+if (draftIndex >= 0)
+    options = options with { DraftPath = args[draftIndex + 1] };
 KernelChecks.Run(options);
 if (args.Contains("kernels")) return;
 await using var engine = new PuliEngine(options);
@@ -184,7 +210,7 @@ if (args.Contains("wide"))
     Console.WriteLine("64-request burst with uneven output lengths passed.");
 }
 
-if (options.Lookahead > 0)
+if (options.ProposalLimit > 0)
 {
     var copy = chat.Encode(Chat.Prompt("Repeat the phrase \"the quick brown fox jumps over the lazy dog\" exactly 20 times, one per line.", "low", new DateOnly(2026, 12, 28)));
     async Task<int[]> Repeat(int length, Sampling? sample = null)

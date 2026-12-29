@@ -55,7 +55,7 @@ internal static class KernelChecks
         if (!compact.SequenceEqual(Enumerable.Range(0, 64)))
             throw new Exception("GPU tie resolution mismatch");
         double maxError = 0;
-        foreach (int capacity in new[] { 0, ring })
+        foreach (int capacity in options.Backend == Backend.Vulkan ? new[] { 0, 1, ring } : new[] { 0, ring })
         {
             var keys = new List<float[]>();
             var values = new List<float[]>();

@@ -56,6 +56,19 @@ enum Pipeline {
     Prefill64 = 47,
     SplitGrouped32 = 48,
     SplitGrouped8 = 49,
+    DraftQ8,
+    DraftQ16,
+    DraftDense8,
+    DraftDense16,
+    DraftPack,
+    DraftConv,
+    DraftRope,
+    DraftAttention,
+    DraftGather,
+    DraftSelect,
+    DraftPrefix,
+    DraftWide16,
+    DraftWide8,
     PipelineCount
 };
 struct Device {
@@ -65,6 +78,28 @@ struct Device {
     VkInstance instance{};
     VkPhysicalDevice physical{};
     VkPhysicalDeviceMemoryProperties mem{};
+    bool hasBudget{};
+    VkDeviceSize allocated[VK_MAX_MEMORY_HEAPS]{};
+    uint workHeap{};
+
+    VkDeviceSize available(uint heap) const {
+        const auto size = mem.memoryHeaps[heap].size;
+        VkDeviceSize limit = size, used = allocated[heap];
+        if (hasBudget) {
+            VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
+                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+            VkPhysicalDeviceMemoryProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
+                                                    &budget};
+            vkGetPhysicalDeviceMemoryProperties2(physical, &props);
+            limit = std::min(size, budget.heapBudget[heap]);
+            // Driver usage may lag recent allocations. Count our own buffers at least once.
+            used = std::max(used, budget.heapUsage[heap]);
+        }
+        // Leave space for the desktop, driver allocations and changes during loading.
+        // Without a live driver budget, keep a larger fraction of the heap unused.
+        const VkDeviceSize reserve = std::max<VkDeviceSize>(1024ull << 20, size / (hasBudget ? 16 : 5));
+        return limit > used && limit - used > reserve ? limit - used - reserve : 0;
+    }
     VkDevice device{};
     VkQueue queue{};
     VkCommandPool pool{};
@@ -74,13 +109,29 @@ struct Device {
     VkDescriptorSetLayout layout{};
     VkPipelineLayout pipelineLayout{};
     VkDescriptorPool descriptors{};
-    VkDescriptorSet sets[54]{};
+    VkDescriptorSet sets[62]{};
+    Buffer draftMeta;
+    VkCommandPool draftPool{};
+    struct DraftRecording {
+        std::vector<Command> commands;
+        uint output{}, size{};
+    };
+    // Accepted lengths change from round to round. Reuse recent submissions
+    // without disturbing the target's own recorded command buffer.
+    static constexpr uint draftVariants = 12;
+    VkCommandBuffer draftCmd[draftVariants]{};
+    DraftRecording draftRecorded[draftVariants];
+    uint draftCursor{};
+    bool draftMeasured{};
+    std::filesystem::path shaderPath;
+    uint familyIndex{};
     bool fast = false;
     int matrix = 0;
     int direct = 0;
     bool xe = false;
     VkPipeline pipelines[PipelineCount]{};
-    Buffer weights[54]{}, cache[54]{}, work, meta, staging;
+    Buffer weights[60]{}, cache[60]{}, work, meta, staging, features;
+    uint featureRows{};
     uint maxRange{}, partial{};
     bool narrowTiles = std::getenv("PULI_NARROW") != nullptr;
     bool watchTiles{};
@@ -133,6 +184,8 @@ struct Device {
             vkDeviceWaitIdle(device);
             if (queries)
                 vkDestroyQueryPool(device, queries, nullptr);
+            if (draftPool)
+                vkDestroyCommandPool(device, draftPool, nullptr);
             if (pool)
                 vkDestroyCommandPool(device, pool, nullptr);
             for (auto p : pipelines)
@@ -151,6 +204,8 @@ struct Device {
             release(work);
             release(meta);
             release(staging);
+            release(features);
+            release(draftMeta);
             vkDestroyDevice(device, nullptr);
         }
         if (instance)
@@ -177,7 +232,13 @@ struct Device {
         if (i == mem.memoryTypeCount)
             throw std::runtime_error("No compatible Vulkan memory type");
         ai.memoryTypeIndex = i;
+        const auto heap = mem.memoryTypes[i].heapIndex;
+        if (&b == &work)
+            workHeap = heap;
+        if ((mem.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && req.size > available(heap))
+            throw std::runtime_error("Vulkan memory budget exhausted. Reduce --cache or --slots.");
         VK(vkAllocateMemory(device, &ai, nullptr, &b.memory));
+        allocated[heap] += req.size;
         VK(vkBindBufferMemory(device, b.buffer, b.memory, 0));
         if (host)
             VK(vkMapMemory(device, b.memory, 0, size, 0, &b.mapped));
@@ -210,6 +271,8 @@ struct Device {
             family++;
         if (family == n)
             throw std::runtime_error("No compute queue");
+        familyIndex = family;
+        shaderPath = std::filesystem::u8path(path);
         float priority = 1;
         VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
         queueInfo.queueFamilyIndex = family;
@@ -249,11 +312,14 @@ struct Device {
         const char *extName = VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME;
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR cm{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+        uint count = 0;
+        VK(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, nullptr));
+        std::vector<VkExtensionProperties> ext(count);
+        VK(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, ext.data()));
+        hasBudget = std::any_of(ext.begin(), ext.end(), [](auto &x) {
+            return !strcmp(x.extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+        });
         if (fast && props.limits.maxComputeSharedMemorySize >= 24576 && !std::getenv("PULI_NO_MATRIX")) {
-            uint count = 0;
-            VK(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, nullptr));
-            std::vector<VkExtensionProperties> ext(count);
-            VK(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, ext.data()));
             auto query = (PFN_vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR)vkGetInstanceProcAddr(
                 instance, "vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR");
             if (query && std::any_of(ext.begin(), ext.end(),
@@ -307,9 +373,9 @@ struct Device {
         lc.bindingCount = 4;
         lc.pBindings = bindings;
         VK(vkCreateDescriptorSetLayout(device, &lc, nullptr, &layout));
-        VkDescriptorPoolSize sizes{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 54 * 4};
+        VkDescriptorPoolSize sizes{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 62 * 4};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        dp.maxSets = 54;
+        dp.maxSets = 62;
         dp.poolSizeCount = 1;
         dp.pPoolSizes = &sizes;
         VK(vkCreateDescriptorPool(device, &dp, nullptr, &descriptors));
@@ -322,7 +388,7 @@ struct Device {
         VK(vkCreatePipelineLayout(device, &pl, nullptr, &pipelineLayout));
         xe = fast && props.vendorID == 0x8086 && limits.minSubgroupSize <= 16 &&
              limits.maxComputeWorkgroupSubgroups >= 32;
-        for (int i = 0; i < PipelineCount; i++) {
+        for (int i = 0; i < DraftQ8; i++) {
             bool direct32 = i == Direct16 || (i >= Trit32 && i <= SplitGrouped32);
             bool direct8 = usesMatrix8(i) || i == Rotate16 || i == Quad1 || i == Trit1;
             bool narrow = i == KeyValue1 || i == KeyValue4;
@@ -433,13 +499,15 @@ struct Device {
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
                              1, &mb, 0, nullptr, 0, nullptr);
     }
-    void bind(int layer) {
+    void bind(int layer, int source = -1) {
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = descriptors;
         ai.descriptorSetCount = 1;
         ai.pSetLayouts = &layout;
         VK(vkAllocateDescriptorSets(device, &ai, &sets[layer]));
-        Buffer *buffers[] = {&weights[layer], &work, &cache[layer], &meta};
+        int idx = source < 0 ? layer : source;
+        Buffer *buffers[] = {&weights[idx], layer < 54 ? &work : &features, &cache[idx],
+                             layer < 54 ? &meta : &draftMeta};
         VkDescriptorBufferInfo infos[4]{};
         VkWriteDescriptorSet writes[4]{};
         for (uint i = 0; i < 4; i++) {
@@ -455,14 +523,17 @@ struct Device {
         vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
     }
 };
-API const char *create(Device **out, int index, uint work, uint meta, uint, const char *path) try {
+API const char *create(Device **out, int index, uint work, uint meta, uint rows, const char *path) try {
     auto d = *out = new Device{};
     d->init(index, work, meta, path);
+    d->featureRows = rows;
     return nullptr;
 } catch (const std::exception &ex) {
     error = ex.what();
     return error.c_str();
 }
+
+API uint64_t vulkan_available(Device *d) { return d->available(d->workHeap); }
 
 API const char *upload(Device *d, int layer, const void *data, uint bytes, uint cache) try {
     d->allocate(d->weights[layer], bytes);
@@ -498,7 +569,7 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
         fprintf(stderr, "Register matrix path %d\n", d->direct);
     }
     const bool tiled = d->direct != 0;
-    if (layer < 52 || (layer == 53 && tiled)) {
+    if (layer < 52 || (layer >= 53 && tiled)) {
         d->begin();
         vkCmdBindDescriptorSets(d->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pipelineLayout, 0, 1,
                                 d->sets + layer, 0, nullptr);
@@ -509,22 +580,26 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
                                &args);
             vkCmdDispatch(d->cmd, args.c / 128, 1, 1);
             d->barrier(VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-            vkCmdCopyBuffer(d->cmd, d->work.buffer, d->weights[layer].buffer, count, copies);
+            vkCmdCopyBuffer(d->cmd, layer >= 54 ? d->features.buffer : d->work.buffer, d->weights[layer].buffer, count, copies);
             d->barrier(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         };
         auto desc = static_cast<const uint *>(data);
-        if (layer == 53) {
-            // Reuse conversion scratch. 8192 channels of Q4 plus FP16 scales
-            // fit in the space reserved for the largest ternary projection.
-            constexpr uint chunk = 8192;
-            const uint k = desc[1], n = desc[2];
-            for (uint start = 0; start < n; start += chunk) {
-                uint groups = std::min(chunk, n - start) * k / 16;
-                Args args{desc[0] + start * (k / 8), desc[3] + start * (k / 128), groups, k};
-                VkBufferCopy copies[] = {{0, 4ull * args.a, 8ull * groups},
-                                         {8ull * groups, 4ull * args.b, groups / 2}};
-                convert(args, 2, copies);
+        if (layer >= 53) {
+            // Native draft buffers start with a count and a table of G64 matrices.
+            uint matrices = layer == 53 ? 1 : *desc++;
+            for (uint m = 0; m < matrices; m++, desc += 4) {
+                // Reuse conversion scratch. 8192 channels of Q4 plus FP16 scales
+                // fit in the space reserved for the largest ternary projection.
+                const uint k = desc[1], n = desc[2];
+                const uint chunk = std::min(8192u, 8192 * 6656 / k / 16 * 16);
+                for (uint start = 0; start < n; start += chunk) {
+                    uint groups = std::min(chunk, n - start) * k / 16;
+                    Args args{desc[0] + start * (k / 8), desc[3] + start * (k / 128), groups, k};
+                    VkBufferCopy copies[] = {{0, 4ull * args.a, 8ull * groups},
+                                             {8ull * groups, 4ull * args.b, groups / 2}};
+                    convert(args, 2, copies);
+                }
             }
         } else {
             for (uint i = 0; i < 6; i++, desc += 8) {
@@ -535,6 +610,20 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
         }
         d->submit();
     }
+    return nullptr;
+} catch (const std::exception &ex) {
+    error = ex.what();
+    return error.c_str();
+}
+
+#include "draft.inc"
+
+API const char *draft_buffer(Device *d, void *out) try {
+    if (d->features.buffer)
+        throw std::runtime_error("Drafter already initialized");
+    d->allocate(d->features, 5 * d->featureRows * 6656 * sizeof(float), true);
+    d->recorded.clear();
+    memcpy(out, &d->features.mapped, sizeof(void *));
     return nullptr;
 } catch (const std::exception &ex) {
     error = ex.what();
@@ -568,6 +657,14 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
     int last = -1;
     for (int i = 0; i < n; i++) {
         auto &c = cmds[i];
+        if (d->features.buffer && i && c.layer != cmds[i - 1].layer && c.layer <= 50 &&
+            c.layer % 12 == 2 && c.op != 8) {
+            VkDeviceSize bytesPerTap = c.rows * 6656 * sizeof(float);
+            VkBufferCopy copy{0, (c.layer / 12) * bytesPerTap, bytesPerTap};
+            d->barrier(VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+            vkCmdCopyBuffer(d->cmd, d->work.buffer, d->features.buffer, 1, &copy);
+            d->barrier(VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+        }
         // Adjacent projections consume independent rotated slices, writing
         // disjoint output ranges. Prefix copies also address distinct layers.
         if (measure || i == 0 || c.op != cmds[i - 1].op || (c.op != 2 && c.op != 8))
@@ -763,6 +860,10 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
         vkCmdCopyBuffer(d->cmd, d->work.buffer, d->staging.buffer, 1, &copy);
         d->barrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
     }
+    if (d->draftPool)
+        d->barrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+    else if (d->features.buffer && !size)
+        d->barrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
     d->runBatch(false);
     if (measure) {
         std::vector<uint64_t> ts(n + 1);

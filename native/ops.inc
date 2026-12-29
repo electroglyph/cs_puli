@@ -5,7 +5,8 @@
 #define HALF(base,i) halfValue(READ16(base,i))
 #define POS M[4*t+1]
 #define SLOT M[4*t+2]
-#define CACHE(pos) ((p.a==0 ? M[p.b+SLOT*8192+(pos)/16]*16+(pos)%16 : SLOT*p.a+(pos)%p.a)*256)
+// Both full (0) and sliding (1) attention can use the page table.
+#define CACHE(pos) ((p.a<=1 ? M[p.b+SLOT*8192+(pos)/16]*16+(pos)%16 : SLOT*p.a+(pos)%p.a)*256)
 
 
 if (OP == 0) {
@@ -163,7 +164,7 @@ if (OP == 3) {
         BARRIER;
         if(l<64){
             uint pos=POS;
-            uint slot=p.c==0?M[p.d+SLOT*8192+pos/16]*16+pos%16:SLOT*p.c+pos%p.c;
+            uint slot=p.c<=1?M[p.d+SLOT*8192+pos/16]*16+pos%16:SLOT*p.c+pos%p.c;
             uint offset=(group-32)*64+l;
             uint v=p.e+t*256+offset*2;
             C[slot*256+offset]=packPair(s[l*2],s[l*2+1]);

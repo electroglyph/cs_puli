@@ -58,6 +58,45 @@ internal sealed unsafe class Device : SafeHandleZeroOrMinusOneIsInvalid
             Check(upload(handle, layer, ptr, data.Length, cacheBytes));
         GC.KeepAlive(this);
     }
+    internal long VulkanAvailable()
+    {
+        var query = (delegate* unmanaged[Cdecl]<nint, long>)NativeLibrary.GetExport(library, "vulkan_available");
+        long available = query(handle);
+        GC.KeepAlive(this);
+        return available;
+    }
+    internal int DraftTile()
+    {
+        var tile = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "draft_tile");
+        int result = tile(handle);
+        GC.KeepAlive(this);
+        return result;
+    }
+    internal void InitDraft(int bytes)
+    {
+        var init = (delegate* unmanaged[Cdecl]<nint, int, nint>)NativeLibrary.GetExport(library, "draft_init");
+        Check(init(handle, bytes));
+        GC.KeepAlive(this);
+    }
+    internal void RunDraft(ReadOnlySpan<Command> commands, ReadOnlySpan<int> meta, Span<int> ids, int offset)
+    {
+        var run = (delegate* unmanaged[Cdecl]<nint, Command*, int, int*, int, int*, int, int, nint>)
+            NativeLibrary.GetExport(library, "draft_run");
+        fixed (Command* c = commands)
+        fixed (int* m = meta)
+        fixed (int* r = ids)
+            Check(run(handle, c, commands.Length, m, meta.Length * 4, r, offset, ids.Length * 4));
+        GC.KeepAlive(this);
+    }
+    internal byte[] DraftBuffer()
+    {
+        var open = (delegate* unmanaged[Cdecl]<nint, byte*, nint>)NativeLibrary.GetExport(library, "draft_buffer");
+        byte[] buffer = new byte[64];
+        fixed (byte* ptr = buffer)
+            Check(open(handle, ptr));
+        GC.KeepAlive(this);
+        return buffer;
+    }
     internal int AttentionTile()
     {
         var query = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "attention_tile");

@@ -15,6 +15,15 @@ internal sealed class Forward : IDisposable
     internal readonly int[] Meta;
     internal readonly float[] Result;
     private bool pagesChanged = true;
+    internal VulkanDraft? OpenDraft(string path)
+    {
+        if (options.Backend != Backend.Vulkan || Environment.GetEnvironmentVariable("PULI_DRAFT_DEVICE") != null)
+            return null;
+        int tile = device.DraftTile();
+        return tile != 0 && VulkanDraft.Supports(path)
+            ? new VulkanDraft(path, device, weights, options, tile, Meta) : null;
+    }
+    internal byte[] DraftBuffer() => device.DraftBuffer();
     internal void InvalidatePages() => pagesChanged = true;
     private ReadOnlySpan<int> Updates(int rows)
     {
@@ -54,6 +63,8 @@ internal sealed class Forward : IDisposable
         device = new(options, (ids + Shards * Candidates * options.HeadRows) * 4, Meta.Length * 4);
         try
         {
+            if (options.Backend == Backend.Vulkan)
+                options.CheckVulkanBudget(device.VulkanAvailable());
             weights = new(options, device, cancellationToken);
             attentionTile = device.AttentionTile();
         }
@@ -65,8 +76,8 @@ internal sealed class Forward : IDisposable
         lastShape = default; // Prefix copies overwrite the beginning of commands.
         for (int layer = 0; layer < 52; layer++)
         {
-            int ring = layer % 4 == 3 ? 0 : options.Ring;
-            int staging = ring == 0 ? options.CacheTokens : options.Slots * ring;
+            int ring = options.CacheMode(layer);
+            int staging = options.LayerCapacity(layer);
             commands[layer] = new(8, layer, tokens, count, ring, options.PageBase, 0, staging, save ? 1 : 0);
         }
         device.Execute(commands.AsSpan(0, 52), Updates(count), Span<float>.Empty, 0);
@@ -161,7 +172,7 @@ internal sealed class Forward : IDisposable
         for (layer = 0; layer < 52; layer++)
         {
             var w = weights.Layers[layer];
-            int ring = layer % 4 == 3 ? 0 : options.Ring;
+            int ring = options.CacheMode(layer);
             if (layer == 0)
                 commands[count++] = new(1, layer, 1, rows, hidden, normalized, w.InputNorm, 1);
             // On the matrix paths, K/V use the Q input packing from three

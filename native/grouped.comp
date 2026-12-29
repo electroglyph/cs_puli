@@ -12,7 +12,7 @@
 #define B coopmat<float16_t,gl_ScopeSubgroup,16,8,gl_MatrixUseB>
 #define F coopmat<float,gl_ScopeSubgroup,8,8,gl_MatrixUseAccumulator>
 #define U [[unroll]]
-#define CACHE(pos) ((p.a==0 ? M[p.b+slot*8192+(pos)/16]*16+(pos)%16 : slot*p.a+(pos)%p.a)*256)
+#define CACHE(pos) ((p.a<=1 ? M[p.b+slot*8192+(pos)/16]*16+(pos)%16 : slot*p.a+(pos)%p.a)*256)
 layout(local_size_x=S) in;
 layout(binding=1) buffer Work {float X[];};
 layout(binding=2) readonly buffer Cache {uint C[];};

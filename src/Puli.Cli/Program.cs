@@ -19,6 +19,7 @@ if (args.Length == 0 || args[0] is "help" or "-h" or "--help")
       --temperature T       Override for streaming or model sampling, zero is greedy
       --seed 42             Per-request sampling seed
       --strength LEVEL        low, medium, high, xhigh
+      --draft PATH          DFlash-2 assistant directory (CUDA 6, Vulkan 7 proposals)
       --lookahead 0         Verify up to 15 proposed continuation tokens per step
       --prefix              Reuse the first prompt chunk across requests
       --raw                 Include generated control tokens
@@ -44,7 +45,7 @@ try
         string arg = args[i];
         if (arg is "--raw" or "--prefix")
             flags.Add(arg, "true");
-        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead")
+        else if (arg is "--model" or "--backend" or "--device" or "--slots" or "--batch" or "--cache" or "--max" or "--temperature" or "--seed" or "--strength" or "--parallel" or "--runs" or "--profile" or "--lookahead" or "--draft")
         {
             if (++i >= args.Length)
                 throw new ArgumentException($"Missing value for {arg}");
@@ -71,7 +72,7 @@ try
     // other requests. Keep the smaller allocation for parallel workloads.
     int batch = Number("batch", parallel == 1 && slots <= 4 ? 512 : 128);
     var options = new EngineOptions(path, backend, Number("device", 0), slots, batch,
-        Number("cache", 32768), flags.ContainsKey("--prefix"), Number("lookahead", 0));
+        Number("cache", 32768), flags.ContainsKey("--prefix"), Number("lookahead", 0), flags.GetValueOrDefault("--draft"));
     if (command is "inspect" or "verify")
     {
         if (command == "verify")
@@ -110,7 +111,7 @@ try
     Console.Error.WriteLine($"{backend} device {options.DeviceIndex}, {tokens.Length} input tokens, loaded in {load.Elapsed.TotalSeconds:F2}s");
     void ReportLookup(long proposed = 0, long accepted = 0)
     {
-        if (options.Lookahead != 0)
+        if (options.Lookahead != 0 || options.DraftPath != null)
             Console.Error.WriteLine($"Accepted {engine.AcceptedTokens - accepted} of {engine.ProposedTokens - proposed} proposed tokens.");
     }
     if (command == "bench")
@@ -132,7 +133,7 @@ try
             }
             return (count, first, gaps);
         }
-        await Run(Math.Min(2, limit));
+        await Run(Math.Min(options.DraftPath == null ? 2 : 20, limit));
         long before = engine.ReusedPromptTokens;
         long proposed = engine.ProposedTokens, accepted = engine.AcceptedTokens;
         Console.WriteLine("run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms");

@@ -1,0 +1,166 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+// Metadata starts with the anchor/mask IDs used by the embedding kernel.
+// Each projected row then has a feature row, slot, RoPE position and KV row.
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {float X[];};
+layout(binding=1) buffer Packed {uint U[];};
+layout(binding=2) buffer Cache {uint KV[];};
+layout(binding=3) readonly buffer Meta {uint M[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#if OP==59
+layout(local_size_x=512) in;
+#else
+layout(local_size_x=128) in;
+#endif
+const uint meta=256;
+float bf(uint base,uint j){
+    return uintBitsToFloat((W[base+j/2]<<((1-j%2)*16))&0xffff0000u);
+}
+#if OP==54
+vec2 inputPair(uint t,uint j,uint h){
+    uint src=p.a+t*p.c+j;
+    if(p.e!=0)src=(j/6656*p.e+M[meta+4*t])*6656+j%6656;
+    vec2 x=vec2(X[src],X[src+h]);
+    if(p.f!=0){
+        uint g=p.f+t*p.c+j;
+        vec2 gate=vec2(X[g],X[g+h]);
+        x*=gate/(1.0+exp(-gate));
+    }
+    return x;
+}
+#elif OP==56
+shared float sums[4];
+#elif OP==57
+shared vec4 partial[128];
+shared vec2 weights[4];
+#elif OP==59
+shared float logits[64],score[16];
+shared uint ids[16],prev;
+#endif
+void main(){
+    uint l=gl_LocalInvocationID.x,t=gl_WorkGroupID.y,g=gl_WorkGroupID.x;
+    uint lane=gl_SubgroupInvocationID,wave=gl_SubgroupID;
+#if OP==54
+    // Write the same activation fragments as the target rotation kernels.
+    uint pair=g*128+l,r=pair%8,tile=pair/8;
+    uint j=tile*16+(p.g!=0?r*2:r);
+    uint offset=p.d==8?t/8*4*p.c+tile*64+r*4+t%4+t%8/4*32:
+        t/16*8*p.c+(tile/4)*512+r/2*128+(t%8*4+tile%4)*4+t%16/8*2+r%2;
+    U[p.b+offset]=packHalf2x16(inputPair(t,j,p.g!=0?1:8));
+#elif OP==55
+    // Two-tap, input-conditioned convolution. Never cross a request boundary.
+    uint j=g*128+l,src=p.a+t*6656+j,off=p.c+t*1664+p.e*832+j/16;
+    float y=X[src]*(bf(p.d,p.e*13312+j)+X[off]);
+    if(t%p.f!=0)y+=X[src-6656]*(bf(p.d,p.e*13312+6656+j)+X[off+416]);
+    uint dst=p.b+t*6656+j;
+    if(p.e!=0)y+=X[dst];
+    X[dst]=y;
+#elif OP==56
+    bool key=g<8;
+    if(!key && t<p.f)return;
+    uint src=key?p.b+t*1024+g*128:p.a+(t-p.f)*4096+(g-8)*128;
+    float a=X[src+l];
+    float sum=subgroupAdd(a*a);
+    if(lane==0)sums[wave]=sum;
+    barrier();
+    float inv=inversesqrt((sums[0]+sums[1]+sums[2]+sums[3])/128.0+1e-5);
+    uint h=l%64,norm=key?p.e:p.d;
+    float x=X[src+h]*bf(norm,h)*inv;
+    float y=X[src+h+64]*bf(norm,h+64)*inv;
+    uint rec=meta+4*t;
+    float phase=float(M[rec+2])*exp2(-18.9315685693*float(h)/64.0);
+    float z=l<64?x*cos(phase)-y*sin(phase):x*sin(phase)+y*cos(phase);
+    if(key){
+        uint dst=M[rec+3]*1024+g*128+l;
+        KV[dst]=packHalf2x16(vec2(z,X[p.c+t*1024+g*128+l]));
+    }else{
+        // Both halves must finish reading the unrotated vector.
+        memoryBarrierBuffer();
+        barrier();
+        X[src+l]=z;
+    }
+#elif OP==57
+    // Four subgroups split the context. Each lane keeps four channels of
+    // the online softmax accumulator, with one shared reduction per head.
+    uint rec=meta+4*(p.c+t);
+    uint end=M[rec+2]-t%p.d;
+    uint n=min(2048u,end),first=(end-n)%16;
+    uint base=(g/4)*128+lane*4;
+    uint history=M[rec+1],queryStart=M[rec+3]-t%p.d;
+    uint q=p.a+t*4096+g*128+lane*4;
+    vec4 query=vec4(X[q],X[q+1],X[q+2],X[q+3])*0.08838834765;
+    float mx=-1e30,total=0;
+    vec4 outv=vec4(0);
+    for(uint i=wave;i<n+p.d;i+=4){
+        uint row=queryStart+i-n;
+        if(i<n){
+            uint j=first+i;
+            row=p.e==0?history+i:M[history+j/16]*16+j%16;
+        }
+        uint idx=base+row*1024;
+        vec2 a=unpackHalf2x16(KV[idx]),b=unpackHalf2x16(KV[idx+1]);
+        vec2 c=unpackHalf2x16(KV[idx+2]),d=unpackHalf2x16(KV[idx+3]);
+        float z=subgroupAdd(dot(query,vec4(a.x,b.x,c.x,d.x)));
+        float next=max(mx,z),s=exp(mx-next),v=exp(z-next);
+        total=total*s+v;
+        outv=outv*s+vec4(a.y,b.y,c.y,d.y)*v;
+        mx=next;
+    }
+    partial[wave*32+lane]=outv;
+    if(lane==0)weights[wave]=vec2(mx,total);
+    barrier();
+    if(wave==0){
+        mx=max(max(weights[0].x,weights[1].x),max(weights[2].x,weights[3].x));
+        outv=vec4(0); total=0;
+        for(uint i=0;i<4;i++){
+            float scale=exp(weights[i].x-mx);
+            outv+=partial[i*32+lane]*scale;
+            total+=weights[i].y*scale;
+        }
+        uint dst=p.b+t*4096+g*128+lane*4;
+        for(uint i=0;i<4;i++)X[dst+i]=outv[i]/total;
+    }
+#elif OP==58
+    uint j=g*128+l;
+    X[p.b+t*6656+j]=X[p.a+(t+t/p.c+1)*6656+j];
+#elif OP==59
+    // The target's top-64 pass returns unordered (score,id) pairs. Use
+    // stable ranks for its top 16 and walk the selector on the GPU.
+    if(l==0)prev=M[4*t*(p.c+1)];
+    barrier();
+    for(uint step=0;step<p.c;step++){
+        uint row=t*p.c+step,src=p.a+row*128;
+        if(l<64)logits[l]=X[src+l];
+        barrier();
+        if(l<64){
+            uint rank=0;
+            float id=X[src+64+l];
+            for(uint i=0;i<64;i++)
+                rank+=uint(logits[i]>logits[l] || (logits[i]==logits[l] && X[src+64+i]<id));
+            if(rank<16){ids[rank]=uint(id);score[rank]=logits[l];}
+        }
+        barrier();
+        float v=0;
+        uint pred=prev,succ=ids[wave];
+        for(uint j=lane;j<256;j+=32)
+            v+=bf(p.d,pred*256+j)*X[p.b+row*256+j]*bf(p.e,succ*256+j);
+        v=subgroupAdd(v);
+        if(lane==0)score[wave]+=v;
+        barrier();
+        if(l==0){
+            uint winner=0;
+            for(uint i=1;i<16;i++)if(score[i]>score[winner])winner=i;
+            prev=ids[winner];
+            U[p.f+row]=prev;
+        }
+        barrier();
+    }
+#elif OP==60
+    uint j=g*128+l;
+    uint token=j/1024;
+    KV[M[2*token+1]*1024+j%1024]=KV[M[2*token]*1024+j%1024];
+#endif
+}

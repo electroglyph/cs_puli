@@ -17,7 +17,7 @@ layout(binding=3) readonly buffer Metadata {uint M[];};
 layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
 shared float16_t values[16*136];
 uint address(uint slot,uint pos){
-    return (p.a==0?M[p.b+slot*8192+pos/16]*16+pos%16:slot*p.a+pos%p.a)*256;
+    return (p.a<=1?M[p.b+slot*8192+pos/16]*16+pos%16:slot*p.a+pos%p.a)*256;
 }
 void main(){
     uint t=gl_WorkGroupID.y,head=gl_WorkGroupID.x%2;

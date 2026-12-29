@@ -229,7 +229,7 @@ internal sealed class Weights
                 PostMlp = Norm("post_feedforward"),
                 NextNorm = i == 51 ? 0 : Add(scales.Get($"{i + 1}.input_layernorm.weight"))
             };
-            int capacity = i % 4 == 3 ? options.CacheTokens : options.Slots * options.Ring;
+            int capacity = options.LayerCapacity(i);
             device.Upload(i, buffer.AsSpan(0, cursor), checked((capacity + options.PrefixCapacity) * 1024));
         }
         buffer = GC.AllocateUninitializedArray<byte>(715_000_000);

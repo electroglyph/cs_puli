@@ -10,18 +10,18 @@
 #if OP==18 || OP==35 || OP==40 || OP==46
 #define TERNARY
 #endif
-#if OP==36 || OP==37
+#if OP==36 || OP==37 || OP==51 || OP==53 || OP==61
 #define VOCAB
 #endif
 #if defined(TERNARY) || defined(VOCAB) || OP==38
 #define D 16
 #define L 32
-#if OP==35 || OP==37 || OP==40 || OP==46
+#if OP==35 || OP==37 || OP==40 || OP==46 || OP==61
 #define T 2
 #else
 #define T 1
 #endif
-#if OP==38 || OP==18
+#if OP==51 || OP==53 || OP==38 || OP==18
 #define WAVES 8
 #elif OP==36 || OP==37 || OP==40 || OP==46
 #define WAVES 1
@@ -31,12 +31,12 @@
 #else
 #define D 8
 #define L 8
-#if OP==26
+#if OP==26 || OP==50 || OP==52
 #define T 1
 #else
 #define T 2
 #endif
-#if OP==31
+#if OP==50 || OP==52 || OP==31
 #define WAVES 16
 #else
 #define WAVES 4
@@ -64,6 +64,11 @@ shared float result[WAVES*T*D*D];
 #include "warp.inc"
 #endif
 float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+#if OP==52 || OP==53
+f16vec2 bfPair(uint word){
+    return f16vec2(uintBitsToFloat(word<<16),uintBitsToFloat(word&0xffff0000u));
+}
+#endif
 void verifyLayout(uint lane){
     for(uint k=gl_LocalInvocationID.x;k<256;k+=L*WAVES)probe[k]=float16_t(k);
     barrier();
@@ -144,7 +149,9 @@ void main(){
 #else
     for(uint base=gl_SubgroupID*64;base<p.c;base+=WAVES*64){
 #endif
-#ifdef VOCAB
+#if OP==53
+        // Dense BF16 projection. Lane l owns channels l/4 and l/4+8.
+#elif defined(VOCAB)
         uint idx=first*(p.c/32)+base/2+lane;
         uvec4 z=Q[p.e/4+idx];
         uvec2 u=z.xy,v=z.zw;
@@ -163,7 +170,11 @@ void main(){
         [[unroll]] for(uint part=0;part<4;part++){
             B b;
             [[unroll]] for(uint k=0;k<2;k++){
-#ifndef TERNARY
+#if OP==53
+                uint j=p.e+((first+lane/4)*p.c+base+lane%4*16+part*4+k*2)/2;
+                f16vec2 x=bfPair(W[j]);
+                f16vec2 y=bfPair(W[j+p.c*4]);
+#elif !defined(TERNARY)
                 f16vec2 x=quadPair(u,part*2+k)*f;
                 f16vec2 y=quadPair(v,part*2+k)*h;
 #else
@@ -191,7 +202,9 @@ void main(){
     for(uint tile=gl_SubgroupID*2;tile<p.c/16;tile+=2*WAVES){
         C part[T];
         [[unroll]] for(uint n=0;n<T;n++)part[n]=C(0.0);
-#if OP==31
+#if OP==52
+        float f=1.0;
+#elif OP==31
         // K/V stays row-major for single-row vector kernels.
         float f=halfAt(p.f,(first+lane)*(p.c/64)+tile/4);
 #else
@@ -199,7 +212,9 @@ void main(){
 #endif
         [[unroll]] for(uint sub=0;sub<2;sub++){
             B b;
-#if OP==31
+#if OP==52
+            uint pos=p.e+((first+lane)*p.c+(tile+sub)*16)/2;
+#elif OP==31
             uint pos=p.e+((first+lane)*(p.c/16)+tile+sub)*2;
             uvec2 codes=quadCodes(W[pos],W[pos+1]);
 #else
@@ -207,7 +222,11 @@ void main(){
             uvec2 codes=uvec2(W[pos],W[pos+1]);
 #endif
             [[unroll]] for(uint k=0;k<8;k++){
+#if OP==52
+                f16vec2 x=bfPair(W[pos+k]);
+#else
                 f16vec2 x=quadPair(codes,k);
+#endif
                 b[2*k]=x.x;b[2*k+1]=x.y;
             }
             [[unroll]] for(uint n=0;n<T;n++){

@@ -1,15 +1,11 @@
-"""Greedy DFlash-2 compatibility test with cs_puli's resident packed CUDA target."""
+"""Greedy DFlash-2 compatibility test with cs_puli's resident packed target."""
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
-
-import numpy as np
-import torch
-import torch.nn.functional as F
-from safetensors.torch import load_file
 
 ROOT = Path(__file__).resolve().parent
 LLM = Path.home() / 'LLM'
@@ -17,7 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--target', type=Path, default=LLM / 'Loyal-Puli-1.5-30B')
 parser.add_argument('--draft', type=Path, default=LLM / 'Muse-Glimmer-1.5-30B-assistant')
 parser.add_argument('--limit', type=int, default=64, choices=range(2, 1025), metavar='2..1024')
-parser.add_argument('--lengths', type=int, nargs='+', default=[4, 8, 15])
+parser.add_argument('--lengths', type=int, nargs='+', default=[4, 6, 8, 15])
 parser.add_argument('--prompts', nargs='+', default=[
     'Why does ice float? Answer in one sentence.',
     'Write a Python function to check if a string is a palindrome.',
@@ -27,9 +23,24 @@ parser.add_argument('--prompts', nargs='+', default=[
     'Write a SQL query that lists the three customers with the largest order totals.',
     'Explain why the seasons change to a curious child.',
     'A bike costs $80 after a 20 percent discount. What was its original price?'])
+parser.add_argument('--reference', action='store_true', help='use the original BF16 CUDA reference loop')
+parser.add_argument('--device',type=int,default=0)
+parser.add_argument('--backend', choices=['cuda','vulkan'], default='cuda')
 args = parser.parse_args()
 if not all(1 <= k <= 15 for k in args.lengths):
     parser.error('proposal lengths must be between 1 and 15')
+exe = ROOT/'bin/Release/net11.0/DraftProbe'
+if not args.reference:
+    os.environ.setdefault('PULI_PYTHON', sys.executable)
+    result = subprocess.run([exe, args.target, args.backend, str(args.device), args.draft, str(args.limit), *map(str,args.lengths)],
+                            input=json.dumps(args.prompts)+'\n', text=True)
+    sys.exit(result.returncode)
+if args.backend != 'cuda' or args.device != 0:
+    parser.error('the reference implementation requires CUDA')
+import numpy as np
+import torch
+import torch.nn.functional as F
+from safetensors.torch import load_file
 sys.path.insert(0, str(args.target))
 from codec import unpack
 
@@ -167,7 +178,6 @@ def run(prompt, length, limit):
                         tok_s=round((len(tokens)-1)/elapsed, 2))
 
 
-exe = ROOT/'bin/Release/net11.0/DraftProbe'
 with subprocess.Popen([str(exe), str(args.target)], stdin=subprocess.PIPE,
                       stdout=subprocess.PIPE) as proc:
     for k in [0]+args.lengths:
