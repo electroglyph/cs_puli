@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -109,9 +110,10 @@ internal sealed class VulkanDraft
             file.ReadExactly(target);
             if (type == "U8")
             {
-                var words = MemoryMarshal.Cast<byte, ulong>(target);
-                foreach (ref ulong word in words)
-                    word ^= 0x8888888888888888UL;
+                // Each G64 matrix has a whole number of SIMD vectors.
+                var bias = new Vector<byte>(0x88);
+                foreach (ref var word in MemoryMarshal.Cast<byte, Vector<byte>>(target))
+                    word ^= bias;
             }
             cursor += size;
             return offset;

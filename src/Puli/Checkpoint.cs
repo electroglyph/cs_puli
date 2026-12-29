@@ -76,8 +76,8 @@ internal sealed class TensorFile
                 while (next <= 52 && pending.Count < workers)
                 {
                     int index = next++;
-                    // Hide the two large vocabulary reads behind the last 20 layers.
-                    if (index == 32)
+                    // Hide the two large vocabulary reads behind the last 36 layers.
+                    if (index == 16)
                     {
                         large.Enqueue(Read("embedding.st"));
                         large.Enqueue(Read("head.st"));
@@ -154,6 +154,23 @@ internal sealed class Weights
     internal readonly Matrix Embedding, Head;
     internal readonly int FinalNorm;
 
+    // Only the Vulkan upload runs on a worker. Keep one operation in
+    // flight so packing the next layer can overlap transfers and conversion.
+    private sealed class LayerUpload(Device device, byte[] spare) : IDisposable
+    {
+        private Task pending = Task.CompletedTask;
+        public byte[] Submit(int layer, byte[] packed, int bytes, int cache)
+        {
+            pending.GetAwaiter().GetResult();
+            var next = spare;
+            spare = packed;
+            pending = Task.Run(() => device.Upload(layer, packed.AsSpan(0, bytes), cache));
+            return next;
+        }
+
+        public void Dispose() => pending.GetAwaiter().GetResult();
+    }
+
     internal Weights(EngineOptions options, Device device, CancellationToken cancellationToken)
     {
         string path = options.ModelPath;
@@ -180,6 +197,14 @@ internal sealed class Weights
         ReadOnlySpan<float> gainTable = [0.62f, 0.86f, 1.12f, 1.48f];
         for (int j = 0; j < 1024; j++)
             lookup[j] = MathF.Pow(2f, (j / 4 - 128) / 24f) * gainTable[j % 4];
+        LayerUpload? uploads = null;
+        if (options.Backend == Backend.Vulkan && Environment.ProcessorCount >= 8)
+        {
+            byte[] spare = GC.AllocateUninitializedArray<byte>(buffer.Length);
+            buffer.AsSpan(0, scaleTable + 4096).CopyTo(spare);
+            uploads = new(device, spare);
+        }
+        using (uploads)
         for (int i = 0; i < 52; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -230,7 +255,11 @@ internal sealed class Weights
                 NextNorm = i == 51 ? 0 : Add(scales.Get($"{i + 1}.input_layernorm.weight"))
             };
             int capacity = options.LayerCapacity(i);
-            device.Upload(i, buffer.AsSpan(0, cursor), checked((capacity + options.PrefixCapacity) * 1024));
+            int cache = checked((capacity + options.PrefixCapacity) * 1024);
+            if (uploads == null)
+                device.Upload(i, buffer.AsSpan(0, cursor), cache);
+            else
+                buffer = uploads.Submit(i, buffer, cursor, cache);
         }
         buffer = GC.AllocateUninitializedArray<byte>(715_000_000);
         Matrix Special(int index, string name)
