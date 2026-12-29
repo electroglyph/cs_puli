@@ -2,6 +2,12 @@ using Puli;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+if (args is ["suite", ..])
+{
+    await Suite.Run(args[1..]);
+    return;
+}
+
 // A private stdin/stdout bridge for the paired greedy benchmark.
 var options = new EngineOptions(args[0], Slots: 1, BatchTokens: 512, CacheTokens: 2048, Lookahead: 15);
 using var chat = new Chat(args[0]);

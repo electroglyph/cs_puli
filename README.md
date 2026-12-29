@@ -2,27 +2,39 @@
 
 Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs for tokenization and continuously batches requests on a single GPU.
 
-## DFlash prefill and generation
+## DFlash generation by prompt
 
-Measured on Linux on December 29, 2026 with the [Puli DFlash-2 INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Both prompts ask for a lighthouse story. The longer prompt adds filler before the request.
+Generation in **tokens/sec** with the [Puli DFlash-2 INT4 G64 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64). Each cell shows **default / wide** generation rates. The default proposes up to 6 tokens on CUDA and 7 on Vulkan. Wide proposes up to 15 on both. The suite disables prompt lookup so all proposals come from the assistant.
 
-| GPU | Backend | Prompt tokens | Prefill (tokens/sec) | DFlash generation (tokens/sec) |
-|---|---|---:|---:|---:|
-| RTX 3090 Ti | CUDA | 2,263 | 1,849.3 | 95.7 |
-| RTX 3090 Ti | Vulkan | 2,263 | 1,914.7 | 88.2 |
-| Arc A770 | Vulkan | 2,263 | 674.0 | 44.3 |
-| RTX 3090 Ti | CUDA | 159 | 1,727.9 | 105.7 |
-| RTX 3090 Ti | Vulkan | 159 | 1,811.8 | 99.6 |
-| Arc A770 | Vulkan | 159 | 678.3 | 53.5 |
+| Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan |
+|---|---:|---:|---:|
+| Single JSON object | 307.2 / 369.1 | 310.5 / 418.5 | 179.8 / 213.4 |
+| Records to JSON | 302.3 / 341.6 | 274.4 / 388.1 | 163.4 / 194.2 |
+| Repeated text | 312.9 / 430.6 | 300.3 / 485.1 | 179.3 / 245.0 |
+| Translation | 243.6 / 205.3 | 214.1 / 261.2 | 127.3 / 133.2 |
+| Math | 229.6 / 210.5 | 190.3 / 227.7 | 112.7 / 114.9 |
+| Factual answer | 201.6 / 186.6 | 175.4 / 250.9 | 102.8 / 125.6 |
+| Python | 174.4 / 154.1 | 160.1 / 171.6 | 94.6 / 87.5 |
+| SQL | 181.5 / 159.3 | 166.5 / 173.1 | 98.0 / 87.4 |
+| Explanation | 129.3 / 95.4 | 110.6 / 108.1 | 66.1 / 54.3 |
+| Description | 114.2 / 86.5 | 97.8 / 98.2 | 58.2 / 49.9 |
+| Story | 107.0 / 86.7 | 93.3 / 97.6 | 55.5 / 49.1 |
+| **Pooled generation** | 176.2 / 152.3 | 155.9 / 172.4 | 92.4 / 86.8 |
 
-Each rate is the median of three runs after warmup, with one request at a time, greedy streaming, and prefix caching off. Model loading is excluded.
+Measured on Linux on December 29, 2026 with one active request, greedy streaming, and prefix caching off. Each task shows the median of three runs after warmup. The pooled rate divides all tokens after the first in each response by their total generation time, including drafting and verification. Every drafted run matched the target-only output token for token.
 
-- **Effective prefill** divides the full prompt token count by seconds to the first generated token. It includes scheduling and first-token selection.
-- **Generation** divides the remaining generated tokens by elapsed seconds after the first token. It includes drafting and verification.
+[Prompts and methodology](tools/DraftProbe/README.md#production-scheduler-benchmark) · [Timings, acceptance and output checks](benchmarks/dflash-suite-linux-x64.csv)
 
-The [CLI logs](benchmarks/draft-verification-linux-x64.txt) show accepted DFlash proposals for every benchmark and a separate chat run on each backend. Prompt lookup supplied no proposals.
+## DFlash prefill
 
-[Reproduce the benchmarks](docs/runtime.md#reproduce-the-benchmarks) · [Run timings and calculated rates](benchmarks/draft-prefill-generation-linux-x64.csv)
+Effective prefill in **tokens/sec** for a lighthouse story request with and without added filler. Each rate is the median of three runs after warmup. The calculation divides the full prompt length by time to the first generated token, including scheduling and first-token selection. The model was already loaded and prefix caching was off.
+
+| Prompt tokens | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan |
+|---:|---:|---:|---:|
+| 159 | 1,727.9 | 1,811.8 | 678.3 |
+| 2,263 | 1,849.3 | 1,914.7 | 674.0 |
+
+[Reproduce prefill](docs/runtime.md#reproduce-the-benchmarks) · [Run timings](benchmarks/draft-prefill-generation-linux-x64.csv) · [CLI logs](benchmarks/draft-verification-linux-x64.txt)
 
 ## Build and run
 

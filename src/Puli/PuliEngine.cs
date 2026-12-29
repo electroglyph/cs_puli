@@ -11,6 +11,7 @@ public sealed record EngineOptions(string ModelPath, Backend Backend = Backend.C
     int Slots = 4, int BatchTokens = 128, int CacheTokens = 32768, bool PrefixCache = false, int Lookahead = 0,
     string? DraftPath = null)
 {
+    internal bool DisableDraftLookup { get; init; }
     // Keep speculative rows inside the small-batch projection kernels.
     internal int ProposalLimit => DraftPath != null && Lookahead == 0
         ? (Backend == Backend.Vulkan ? 7 : 6) : Lookahead;
@@ -358,7 +359,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                 {
                     var (r, start, heads) = output[group];
                     output[group] = default;
-                    if (options.ProposalLimit > 0)
+                    if (options.ProposalLimit > 0 && (draft == null || !options.DisableDraftLookup))
                         r.Lookup ??= new(r.Tokens, r.Limit);
                     if (heads > 1)
                         Interlocked.Add(ref proposed, heads - 1);
@@ -412,7 +413,7 @@ public sealed partial class PuliEngine : IAsyncDisposable
                             if (r.DraftCount > 0)
                             {
                                 var block = proposals.Slice(slot * options.VerificationLimit, r.DraftCount);
-                                if (r.Lookup!.Propose(block, minimumMatch: 8) != block.Length)
+                                if (r.Lookup == null || r.Lookup.Propose(block, minimumMatch: 8) != block.Length)
                                 {
                                     width = Math.Min(perSlot - 1, options.ProposalLimit);
                                     r.DraftCount = Math.Min(r.DraftCount, width);
