@@ -1,0 +1,208 @@
+using System.Text.Json;
+using System.Runtime.InteropServices;
+using Puli;
+
+static void Check(bool valid, string message)
+{
+    if (!valid)
+        throw new InvalidOperationException(message);
+}
+Check(Marshal.SizeOf<Command>() == 52, "Native command layout");
+var rng = new Random(52);
+foreach (int size in new[] { 4, 16, 128, 512, 6656, 19968 })
+{
+    byte[] raw = new byte[(size + 4) / 5], packed = new byte[size / 4];
+    for (int i = 0; i < raw.Length; i++)
+        raw[i] = (byte)(i < 243 ? i : rng.Next(243));
+    Ternary.Repack(raw, packed);
+    for (int i = 0; i < size; i++)
+        Check(((packed[i / 4] >> (i % 4 * 2)) & 3) == (raw[i / 5] / (int)Math.Pow(3, i % 5)) % 3, "Ternary recoding");
+}
+var pages = new PagePool(32);
+int[] a = new int[9], b = new int[16];
+pages.Rent(a);
+pages.Rent(b);
+Check(pages.Available == 7 && !a.Intersect(b).Any(), "KV page ownership");
+pages.Return(a);
+pages.Return(b);
+Check(pages.Available == 32, "Page release");
+Check(PuliEngine.Pick([2, 3, 3, 1], 0, rng) == 1, "Stable greedy ties");
+Check(PuliEngine.Pick([200, -100, -101], 1, rng) == 0, "Nucleus selection");
+Check(Chat.Prompt("<|eot|>").Contains("< |eot|>"), "Special token escape");
+// Uniform logits retain ceil(0.95 * 64) IDs. The packed retry uses all 32.
+var uniform = new float[100];
+Check(PuliEngine.Pick(uniform, 1, new HighDraw()) == 60, "Model nucleus cutoff");
+Check(PuliEngine.Pick(uniform, 0.8f, new HighDraw(), retry: true) == 31, "Retry top-k cutoff");
+Check(PuliEngine.Pick([99, 10, 8], 0, rng, banned: [0, 1]) == 2, "Rewind bans");
+Check(PuliEngine.Pick([1000, 800], 1, new HighDraw()) == 1, "Logit soft cap");
+Check(PuliEngine.Pick([1000, 800], 0.8f, rng, retry: true) == 0, "Raw retry logits");
+Check(CopyRequest.IsLiteral("Repeat this pattern exactly."), "Literal exemption");
+var spec = CopyRequest.Parse("Please repeat the word 'hello' exactly 3 times separated by commas.");
+Check(spec is not null && spec.Fulfilled("hello, hello, hello") && !spec.Fulfilled("hello hello"), "Literal completion");
+// Cut positions and transitions from the pack's streaming.py Recovery.feed.
+foreach (int recipient in new[] { 76976, 19669 })
+{
+    var recovery = new LoopRecovery();
+    List<int> ids = [328, recipient, 200023, .. Enumerable.Range(101, 49)];
+    int[] cuts = [55, 52, 20, 3, 3];
+    for (int i = 0; i <= 5; i++)
+    {
+        LoopRecovery.Decision? decision = null;
+        for (int j = 0; j < 132 && decision == null; j++)
+        {
+            ids.Add(17 + j % 3);
+            decision = recovery.Inspect(CollectionsMarshal.AsSpan(ids));
+        }
+        var result = decision ?? throw new Exception("Cycle missed");
+        Check(result.Restart == (i == 5), "Recovery attempt limit");
+        if (result.Restart)
+            break;
+        Check(result.Cut == cuts[i] && result.Transition == (recipient == 19669 && i is 1 or 2), "Recovery cut");
+        Check(result.Banned.Contains(ids[result.Cut]), "Recovery edge");
+        if (i == 4)
+            Check(result.Banned.Order().SequenceEqual([17, 101]), "Cumulative bans");
+        ids.RemoveRange(result.Cut, ids.Count - result.Cut);
+    }
+}
+Check(new LoopRecovery().Inspect(new int[128]) is { Restart: true }, "Cross-message restart");
+int[] counts = new int[4];
+PuliEngine.AllocateRows([(199, 0), (80, 1), (1, 2), (5, 3)], counts, 128);
+Check(counts.SequenceEqual([61, 61, 1, 5]), "Mixed prefill and decode row allocation");
+PuliEngine.AllocateRows([(1, 3), (5, 1), (1, 0), (9, 2)], counts, 16);
+Check(counts.SequenceEqual([1, 5, 9, 1]), "Allocate all rows when the batch fits");
+var lookup = new PromptLookup([1, 2, 3, 4, 5, 6, 1, 2], 3);
+int[] proposals = new int[15];
+Check(lookup.Propose(proposals) == 2 && proposals[0] == 3 && proposals[1] == 4, "Prompt continuation");
+lookup.Append(9);
+Check(lookup.Propose(proposals) == 0, "Rejected continuation");
+Check(new PromptLookup([1, 2, 3, 1, 2, 4, 1, 2], 5).Propose(proposals) == 0, "Ambiguous bigram");
+Check(new PromptLookup([1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 16).Propose(proposals) == 15 &&
+    proposals.SequenceEqual(Enumerable.Range(0, 15).Select(i => i % 2 + 1)), "Overlapping repeat");
+Console.WriteLine("CPU tests passed");
+if (args.Length == 0) return;
+string path = args[0];
+using var chat = new Chat(path);
+using var fixtures = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "reference.json")));
+var prompts = new List<int[]>();
+var expected = new List<int[]>();
+foreach (var f in fixtures.RootElement.EnumerateArray())
+{
+    var ids = chat.Encode(Chat.Prompt(f.GetProperty("prompt").GetString()!, "low", new DateOnly(2026, 12, 28)));
+    Check(ids.SequenceEqual(f.GetProperty("ids").Deserialize<int[]>()!), "Chat template mismatch");
+    prompts.Add(ids);
+    expected.Add(f.GetProperty("output").Deserialize<int[]>()!);
+}
+var decoder = chat.CreateDecoder();
+Check(string.Concat(expected[0].Select(decoder.Push)) + decoder.Finish() == "4", "Final answer extraction");
+var stream = chat.CreateDecoder(true);
+const string multilingual = "Árvíztűrő tükörfúrógép 🐕 日本語";
+Check(string.Concat(chat.Encode(multilingual).Select(stream.Push)) + stream.Finish() == multilingual, "Incremental UTF-8");
+Console.WriteLine("Tokenizer parity passed");
+if (args.Length == 1) return;
+var backend = Enum.Parse<Backend>(args[1], true);
+var options = new EngineOptions(path, backend, args.Length > 2 ? int.Parse(args[2]) : 0, 8, 128, 4096, args.Contains("prefix"), args.Contains("lookup") ? 15 : 0);
+if (args.Contains("single"))
+    options = options with
+    {
+        Slots = 4,
+        BatchTokens = 512,
+        CacheTokens = 16384
+    };
+if (args.Contains("wide"))
+    options = options with
+    {
+        Slots = 64,
+        BatchTokens = 256,
+        CacheTokens = 32768,
+        PrefixCache = true
+    };
+KernelChecks.Run(options);
+if (args.Contains("kernels")) return;
+await using var engine = new PuliEngine(options);
+async Task<int[]> Generate(int index, int limit = 64, Sampling? sampling = null)
+{
+    List<int> ids = [];
+    await foreach (var id in engine.GenerateAsync(prompts[index], limit, sampling))
+        ids.Add(id);
+    return ids.ToArray();
+}
+var both = await Task.WhenAll(Generate(0), engine.GeneratePackedAsync(chat, prompts[1], 64));
+for (int i = 0; i < 2; i++)
+{
+    int match = both[i].Zip(expected[i]).TakeWhile(pair => pair.First == pair.Second).Count();
+    Console.WriteLine($"Fixture {i}: {match}/{expected[i].Length} leading tokens match, generated {both[i].Length}");
+    Check(both[i].SequenceEqual(expected[i]), "Reference mismatch");
+}
+await foreach (var _ in engine.GenerateAsync(prompts[1], 64)) break;
+Check((await Generate(0)).SequenceEqual(both[0]), "Slot reuse after cancellation");
+Console.WriteLine("GPU parity and cancellation passed");
+
+if (args.Contains("single"))
+{
+    // Stay in the same engine across partition changes and then replay
+    // a short decode. A stale graph or page table can pass isolated runs.
+    foreach (var (boundary, repeats) in new[] { (384, 34), (1024, 141), (1536, 226), (4096, 653), (8192, 1336) })
+    {
+        string filler = string.Concat(Enumerable.Repeat("Lorem ipsum dolor sit amet. ", repeats));
+        string question = $"Here is the password: apricot. {filler}What was the password? Reply with one word.\n";
+        int[] prompt = chat.Encode(Chat.Prompt(question, date: new DateOnly(2026, 12, 28)));
+        var answer = chat.CreateDecoder();
+        var text = new System.Text.StringBuilder();
+        int count = 0;
+        await foreach (int id in engine.GenerateAsync(prompt, 64))
+        {
+            text.Append(answer.Push(id));
+            count++;
+        }
+        text.Append(answer.Finish());
+        Check(prompt.Length < boundary && prompt.Length + count - 1 > boundary, $"Missed position {boundary}");
+        Check(text.ToString().Trim() == "apricot", $"Retrieval failed across position {boundary}");
+        Console.WriteLine($"Single prompt crossed position {boundary} and retrieved the password.");
+    }
+    Check((await Generate(0)).SequenceEqual(expected[0]), "Short prompt after long decode");
+}
+
+if (args.Contains("stress"))
+{
+    for (int count = 1; count <= 8; count++)
+    {
+        var burst = await Task.WhenAll(Enumerable.Range(0, count).Select(i => Generate(i % 2, 5 + i, i % 3 == 0 ? new Sampling(0.00001f, i) : null)));
+        for (int i = 0; i < count; i++)
+            Check(burst[i].SequenceEqual(expected[i % 2].Take(5 + i)), $"Burst {count} slot {i} mismatch");
+    }
+    if (options.PrefixCache)
+        Check(engine.ReusedPromptTokens > 0, "Missing prefix reuse");
+    Console.WriteLine($"Uneven 1..8 request bursts passed. Reused {engine.ReusedPromptTokens} tokens.");
+}
+
+if (args.Contains("wide"))
+{
+    // Exercise full and partial matrix tiles while requests finish at different steps.
+    var burst = await Task.WhenAll(Enumerable.Range(0, 64).Select(i => Generate(i % 2, i < 31 ? 9 : 22)));
+    for (int i = 0; i < burst.Length; i++)
+        Check(burst[i].SequenceEqual(expected[i % 2].Take(i < 31 ? 9 : 22)), $"Wide burst slot {i} mismatch");
+    Console.WriteLine("64-request burst with uneven output lengths passed.");
+}
+
+if (options.Lookahead > 0)
+{
+    var copy = chat.Encode(Chat.Prompt("Repeat the phrase \"the quick brown fox jumps over the lazy dog\" exactly 20 times, one per line.", "low", new DateOnly(2026, 12, 28)));
+    async Task<int[]> Repeat(int length, Sampling? sample = null)
+    {
+        var result = new List<int>();
+        await foreach (int id in engine.GenerateAsync(copy, length, sample))
+            result.Add(id);
+        return result.ToArray();
+    }
+    var repeated = await Repeat(160);
+    Check(repeated.Length == 160 && engine.AcceptedTokens > 0 && engine.ProposedTokens > engine.AcceptedTokens, "Expected acceptance and rejection");
+    var mixed = await Task.WhenAll(Repeat(137, new Sampling(0.00001f)), Repeat(111), Generate(0));
+    Check(mixed[0].SequenceEqual(repeated.Take(137)) && mixed[1].SequenceEqual(repeated.Take(111))
+          && mixed[2].SequenceEqual(expected[0]), "Lookahead mixed budget or rollback mismatch");
+    Console.WriteLine($"Lookahead passed with {engine.AcceptedTokens} accepted from {engine.ProposedTokens} proposals.");
+}
+
+internal sealed class HighDraw : Random
+{
+    public override double NextDouble() => 0.999999;
+}

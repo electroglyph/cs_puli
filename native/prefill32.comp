@@ -1,0 +1,83 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#define A coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>
+#define C coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
+#define U [[unroll]]
+layout(local_size_x=128) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Codes {uvec2 Q[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(binding=1) readonly buffer Vectors {uvec4 V[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#include "warp.inc"
+#if OP==47
+#define TOKEN_FRAGMENTS 4
+#else
+#define TOKEN_FRAGMENTS 2
+#endif
+// Each subgroup reuses a pair of decoded weight fragments for 32 or 64 rows.
+// Four adjacent subgroups read the same rows for 128 output channels.
+// The host dispatches the row tiles first to reuse the weight strip in L2.
+void main(){
+    uint lane=gl_SubgroupInvocationID;
+    uint batch=gl_WorkGroupID.x*(16*TOKEN_FRAGMENTS);
+    uint group=(gl_WorkGroupID.y*4+gl_SubgroupID)*2;
+    C acc[2*TOKEN_FRAGMENTS];
+    U for(uint n=0;n<2*TOKEN_FRAGMENTS;n++)acc[n]=C(0.0);
+    uint dst=p.b;
+#if OP==44
+    // Each z slice writes disjoint FP32 rows. No atomics or partial
+    // rounding before merge.comp combines them in partition order.
+    dst+=gl_WorkGroupID.z*p.i*p.d;
+    for(uint tile=gl_WorkGroupID.z;tile<p.c/64;tile+=gl_NumWorkGroups.z){
+#else
+    for(uint tile=0;tile<p.c/64;tile++){
+#endif
+        uvec2 codes[2];
+        f16vec2 coeff[2];
+        U for(uint m=0;m<2;m++){
+            codes[m]=Q[p.e/2+(group+m)*(p.c/2)+tile*32+lane];
+            coeff[m]=f16vec2(tritScales(group+m,tile,lane)*0.5);
+        }
+        U for(uint part=0;part<4;part++){
+            B b[2];
+            U for(uint m=0;m<2;m++){
+                U for(uint k=0;k<2;k++){
+                    f16vec2 x=unpackFloat2x16((codes[m].x<<(14-part*4-k*2))&0xc000c000u)*coeff[m].x;
+                    f16vec2 y=unpackFloat2x16((codes[m].y<<(14-part*4-k*2))&0xc000c000u)*coeff[m].y;
+                    b[m][2*k]=x.x;b[m][2*k+1]=x.y;b[m][4+2*k]=y.x;b[m][5+2*k]=y.y;
+                }
+            }
+            U for(uint n=0;n<TOKEN_FRAGMENTS;n++){
+                A a;
+                uint off=p.a+(batch+n*16)*p.c/2+tile*512+part*128;
+                uvec4 z=V[off/4+lane];
+                U for(uint k=0;k<4;k++){
+                    f16vec2 x=unpackFloat2x16(z[k]);
+                    a[2*k]=x.x;a[2*k+1]=x.y;
+                }
+                U for(uint m=0;m<2;m++) acc[n*2+m]=coopMatMulAdd(a,b[m],acc[n*2+m]);
+            }
+        }
+    }
+
+    U for(uint m=0;m<2;m++){
+        uint base=(group+m)*16+lane%4*2;
+        vec2 f0=unpackHalf2x16(W[p.h+base/2]);
+        vec2 f1=unpackHalf2x16(W[p.h+base/2+4]);
+        U for(uint n=0;n<TOKEN_FRAGMENTS;n++){
+            U for(uint i=0;i<8;i++){
+                uint col=base+i/2%2*8+i%2;
+                uint row=batch+n*16+lane/4+i/4*8;
+                float scale=(i/2%2==0?f0:f1)[i%2];
+                if(row<p.i)X[dst+row*p.d+col]=floatBitsToUint(acc[n*2+m][i]*scale);
+            }
+        }
+    }
+}

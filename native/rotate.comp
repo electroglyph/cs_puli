@@ -1,0 +1,64 @@
+#version 450
+#extension GL_EXT_control_flow_attributes : require
+// Three radix-8 stages cover each 512-point Walsh-Hadamard transform.
+// The input uses contiguous vectors. Shared memory transposes the stages.
+layout(local_size_x=64) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Packed {uint U[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+// Pad rows to spread the transposed reads over shared memory banks.
+shared float tile[2][576];
+shared float finalTile[512];
+layout(binding=1) readonly buffer Vectors {vec4 V[];};
+void butterfly(inout float v[8]){
+    [[unroll]] for(uint h=1;h<8;h*=2)
+    [[unroll]] for(uint i=0;i<4;i++){
+        uint j=i+(i&~(h-1));
+        float a=v[j],b=v[j+h];
+        v[j]=a+b;
+        v[j+h]=a-b;
+    }
+}
+void main(){
+    uint group=gl_WorkGroupID.x,t=gl_WorkGroupID.y;
+    bool multi=(p.i&7u)>=2;
+    uint section=multi?group/13:0;
+    uint diag=section==0?p.d:section==1?p.e:section==2?p.f:p.g;
+    uint dest=p.b+section*p.h;
+    uint start=(multi?group%13:group)*512;
+    uint l=gl_LocalInvocationID.x;
+    float v[8];
+    [[unroll]] for(uint i=0;i<2;i++){
+        uint j=start+l*8+i*4;
+        vec4 a=V[(p.a+t*p.c+j)/4];
+        if(!multi&&p.h!=0){
+            vec4 gate=V[(p.h+t*p.c+j)/4];
+            a*=gate/(1.0+exp(-gate));
+        }
+        a*=vec4(unpackHalf2x16(W[diag+j/2]),unpackHalf2x16(W[diag+j/2+1]));
+        [[unroll]] for(uint k=0;k<4;k++)v[i*4+k]=a[k];
+    }
+    butterfly(v);
+    [[unroll]] for(uint i=0;i<8;i++)tile[0][i*72+l+l/8]=v[i];
+    barrier();
+    [[unroll]] for(uint i=0;i<8;i++)v[i]=tile[0][l*9+i];
+    butterfly(v);
+    [[unroll]] for(uint i=0;i<8;i++)tile[1][i*72+l+l/8]=v[i];
+    barrier();
+    [[unroll]] for(uint i=0;i<8;i++)v[i]=tile[1][l*9+i];
+    butterfly(v);
+    [[unroll]] for(uint i=0;i<8;i++)finalTile[i*64+l]=v[i];
+    barrier();
+    [[unroll]] for(uint i=0;i<4;i++){
+        uint row=l%8, col=l/8+i*8;
+        uint k=(col/4)*64+(col%4)*16+row;
+        uint packed=packHalf2x16(vec2(finalTile[k],finalTile[k+8])*0.04419417382415922);
+        // Two strips of four tokens, one uvec4 per matrix lane.
+        if(p.i>=16 && (section<2 || p.i>=24))
+            U[dest+(t/8)*4*p.c+(start/16+col)*64+row*4+t%4+t%8/4*32]=packed;
+        else {
+            uint offset=p.i>=8 && section<2?col*8+row:row*32+col;
+            U[dest+t*(p.c/2)+start/2+offset]=packed;
+        }
+    }
+}

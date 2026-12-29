@@ -1,0 +1,57 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#if OP == 20
+#undef OP
+#define OP 8
+#endif
+#if OP == 28
+#define ATTENTION8
+#endif
+#if OP == 17 || OP == 28
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_control_flow_attributes : require
+#undef OP
+#define OP 5
+#define FAST_ATTENTION
+#define XOR_LANE subgroupShuffleXor
+#define WARP_MAX subgroupMax
+#define WARP_SUM subgroupAdd
+#define UNROLL [[unroll]]
+#else
+#define UNROLL
+#endif
+#if OP == 2
+layout(local_size_x=32) in;
+#else
+layout(local_size_x=128) in;
+#endif
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {float X[];};
+layout(binding=1) buffer Packed {uint U[];};
+layout(binding=2) buffer Cache {uint C[];};
+layout(binding=3) readonly buffer Metadata {uint M[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#ifdef ATTENTION8
+shared float s[2080];
+#else
+shared float s[512];
+#endif
+shared uint bins[259];
+#define FLOAT_BITS floatBitsToUint
+#define ADD_BIN(i,v) atomicAdd(bins[i],v)
+#define TILE 4
+#define BARRIER barrier()
+#define PAIR vec2
+#define packPair(x,y) packHalf2x16(vec2(x,y))
+#define unpackPair unpackHalf2x16
+#define halfValue(v) unpackHalf2x16(v).x
+#define bitsFloat uintBitsToFloat
+void main(){
+    uint l=gl_LocalInvocationID.x, group=gl_WorkGroupID.x+gl_WorkGroupID.z*65535u, t=gl_WorkGroupID.y;
+#ifdef FAST_ATTENTION
+    l=gl_SubgroupID*gl_SubgroupSize+gl_SubgroupInvocationID;
+#endif
+    if(OP==2 && group>=p.d)return;
+#include "ops.inc"
+}

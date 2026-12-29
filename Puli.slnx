@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/Puli/Puli.csproj" />
+  <Project Path="src/Puli.Cli/Puli.Cli.csproj" />
+  <Project Path="tests/Puli.Tests/Puli.Tests.csproj" />
+</Solution>

@@ -1,0 +1,11 @@
+version,backend,device,profile,input_tokens,batch,prefix,max_tokens,run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
+before,vulkan,RTX 3090 Ti,model,160,256,1,32,1,64,2048,1.642,1247.06,59.28,49.31,55.55,55.62
+before,vulkan,RTX 3090 Ti,model,160,256,1,32,2,64,2048,1.689,1212.66,62.83,52.29,54.83,54.99
+before,vulkan,RTX 3090 Ti,model,160,256,1,32,3,64,2048,1.874,1092.72,63.01,57.38,60.33,123.27
+before,vulkan,RTX 3090 Ti,model,160,256,1,32,4,64,2048,1.733,1182.10,63.03,52.14,57.80,58.85
+before,vulkan,RTX 3090 Ti,model,160,256,1,32,5,64,2048,1.689,1212.60,66.51,51.79,52.86,53.91
+after,vulkan,RTX 3090 Ti,model,160,256,1,32,1,64,2048,1.422,1439.83,43.88,43.93,46.78,46.85
+after,vulkan,RTX 3090 Ti,model,160,256,1,32,2,64,2048,1.429,1433.42,44.58,44.33,45.97,46.39
+after,vulkan,RTX 3090 Ti,model,160,256,1,32,3,64,2048,1.481,1382.97,50.75,45.78,46.49,47.35
+after,vulkan,RTX 3090 Ti,model,160,256,1,32,4,64,2048,3.513,583.02,47.10,45.94,304.31,1057.65
+after,vulkan,RTX 3090 Ti,model,160,256,1,32,5,64,2048,1.999,1024.66,305.35,46.39,50.01,303.69

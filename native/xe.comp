@@ -1,0 +1,98 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+// Xe SIMD8. Each pair of output fragments shares an activation fragment.
+// The second token fragment reuses both decoded weight fragments.
+#if OP==19
+#define T 1
+#else
+#define T 2
+#endif
+#if OP==30
+#define WAVES 4
+#else
+#define WAVES 8
+#endif
+#define A coopmat<float16_t,gl_ScopeSubgroup,8,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,8,gl_MatrixUseB>
+#define C coopmat<float,gl_ScopeSubgroup,8,8,gl_MatrixUseAccumulator>
+layout(local_size_x=8*WAVES) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Codes {uvec2 Q[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(binding=1) readonly buffer Vectors {uvec4 V[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float result[WAVES*T*128];
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+void main(){
+    uint lane=gl_SubgroupInvocationID;
+#if OP==30
+    // Keep consecutive token tiles close together for cache reuse.
+    uint batch=(gl_WorkGroupID.x/8+gl_WorkGroupID.z*16)*16;
+    if(batch>=p.i)return;
+    uint first=(gl_WorkGroupID.x%8+gl_WorkGroupID.y*8)*16;
+#else
+    uint batch=gl_WorkGroupID.y*8*T;
+    uint first=gl_WorkGroupID.x*16;
+#endif
+    C acc[T*2];
+    [[unroll]] for(uint n=0;n<T*2;n++)acc[n]=C(0.0);
+    for(uint i=gl_SubgroupID;i<p.c/16;i+=WAVES){
+        B b[2];
+        float coeff[2];
+        uint j=first*p.c/16+i*16+lane*2;
+        uint u=first*p.c/128+i/8*16+lane*2;
+        uvec2 codes=Q[(p.e+j)/2];
+        uint gains=W[p.g+u/2];
+        uint scales=W[p.f+u/4]>>((u%4)*8);
+        [[unroll]] for(uint m=0;m<2;m++){
+            uint q=codes[m];
+            uint g=(gains>>(m*16+(i%8)*2))&3;
+            uint idx=(scales>>(m*8))&255;
+#if OP==30
+            // Computing the gain avoids a dependent lookup on large grids.
+            coeff[m]=exp2((float(idx)-128.0)/24.0)*(g==0?0.62:g==1?0.86:g==2?1.12:1.48);
+#else
+            coeff[m]=uintBitsToFloat(W[320+idx*4+g]);
+#endif
+            [[unroll]] for(uint k=0;k<8;k++){
+                f16vec2 x=unpackFloat2x16((q<<(14-2*k))&0xc000c000u);
+                b[m][2*k]=x.x;b[m][2*k+1]=x.y;
+            }
+        }
+        [[unroll]] for(uint n=0;n<T;n++){
+            A a;
+            uint offset=p.a+(batch+n*8)*p.c/2+i*64+lane*4;
+            uvec4 lo=V[offset/4],hi=V[offset/4+8];
+            [[unroll]] for(uint k=0;k<8;k++){
+                f16vec2 x=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+                a[2*k]=x.x;a[2*k+1]=x.y;
+            }
+            // Each lane owns a column of eight FP32 dot products. Apply
+            // the 16-trit gain once per dot product, after the matrix op.
+            [[unroll]] for(uint m=0;m<2;m++){
+                C dotTile=coopMatMulAdd(a,b[m],C(0.0));
+                [[unroll]] for(uint k=0;k<8;k++)
+                    acc[n*2+m][k]+=dotTile[k]*coeff[m];
+            }
+        }
+    }
+    uint outBase=gl_SubgroupID*T*128;
+    [[unroll]] for(uint n=0;n<T;n++)
+    [[unroll]] for(uint m=0;m<2;m++)
+        coopMatStore(acc[n*2+m],result,outBase+n*128+m*8,16,gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    [[unroll]] for(uint m=0;m<2;m++){
+        uint row=first+lane+m*8;
+        // Signed two-bit trits expanded to {-2, 0, 2}.
+        float r=0.5*halfAt(p.h,row);
+        for(uint n=gl_SubgroupID;n<T*8;n+=WAVES){
+            float v=0;
+            [[unroll]] for(uint w=0;w<WAVES;w++)v+=result[w*T*128+n*16+lane+m*8];
+            if(batch+n<p.i)X[p.b+(batch+n)*p.d+row]=floatBitsToUint(r*v);
+        }
+    }
+}

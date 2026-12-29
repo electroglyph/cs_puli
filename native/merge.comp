@@ -1,0 +1,13 @@
+#version 450
+layout(local_size_x=128) in;
+// One invocation sums four adjacent channels across p.d partial matrices.
+// Offsets and the per-matrix stride count vec4 elements.
+layout(binding=1) buffer Work {vec4 X[];};
+layout(push_constant) uniform Args {uint a,b,c,d;} p;
+void main(){
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=p.c)return;
+    vec4 sum=X[p.a+id];
+    for(uint i=1;i<p.d;i++)sum+=X[p.a+i*p.c+id];
+    X[p.b+id]=sum;
+}

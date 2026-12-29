@@ -1,0 +1,49 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+// Each subgroup streams one 16-channel by 64-input tile. Four adjacent
+// lanes share the same two channels and reduce their partial dot products.
+#define WAVES 8
+layout(local_size_x=32*WAVES) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Codes {uvec2 Q[];};
+layout(binding=1) readonly buffer Packed {uvec4 V[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#include "warp.inc"
+shared float partial[WAVES][16];
+void main(){
+    uint lane=gl_SubgroupInvocationID;
+    uint wave=gl_SubgroupID;
+    uint group=gl_WorkGroupID.x;
+    vec2 sum=vec2(0);
+    for(uint i=wave;i<p.c/64;i+=WAVES){
+        uvec2 q=Q[p.e/2+group*(p.c/2)+i*32+lane];
+        vec2 f=tritScales(group,i,lane);
+        uint base=p.a/4+i*8+lane%4*2;
+        uvec4 lo=V[base],hi=V[base+1];
+        f16vec2 a=f16vec2(0),b=f16vec2(0);
+        [[unroll]] for(uint k=0;k<8;k++){
+            f16vec2 x=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+            a+=unpackFloat2x16((q.x<<(14-2*k))&0xc000c000u)*x;
+            b+=unpackFloat2x16((q.y<<(14-2*k))&0xc000c000u)*x;
+        }
+        sum+=f*(vec2(a.x,b.x)+vec2(a.y,b.y));
+    }
+    sum+=subgroupShuffleXor(sum,2);
+    sum+=subgroupShuffleXor(sum,1);
+    if(lane%4==0){
+        partial[wave][lane/4]=sum.x;
+        partial[wave][lane/4+8]=sum.y;
+    }
+    barrier();
+    if(wave==0&&lane<16){
+        float v=0;
+        [[unroll]] for(uint w=0;w<WAVES;w++)v+=partial[w][lane];
+        uint row=group*16+lane;
+        float scale=unpackHalf2x16(W[p.h+row/2])[row%2];
+        X[p.b+row]=floatBitsToUint(v*0.5*scale);
+    }
+}

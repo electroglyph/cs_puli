@@ -1,0 +1,276 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+// Register layouts are implementation defined. Check the fragment mapping
+// once per device with verifyLayout before enabling this fast path.
+#if OP==18 || OP==35 || OP==40 || OP==46
+#define TERNARY
+#endif
+#if OP==36 || OP==37
+#define VOCAB
+#endif
+#if defined(TERNARY) || defined(VOCAB) || OP==38
+#define D 16
+#define L 32
+#if OP==35 || OP==37 || OP==40 || OP==46
+#define T 2
+#else
+#define T 1
+#endif
+#if OP==38 || OP==18
+#define WAVES 8
+#elif OP==36 || OP==37 || OP==40 || OP==46
+#define WAVES 1
+#else
+#define WAVES 2
+#endif
+#else
+#define D 8
+#define L 8
+#if OP==26
+#define T 1
+#else
+#define T 2
+#endif
+#if OP==31
+#define WAVES 16
+#else
+#define WAVES 4
+#endif
+#endif
+#define A coopmat<float16_t,gl_ScopeSubgroup,D,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,D,gl_MatrixUseB>
+#define C coopmat<float,gl_ScopeSubgroup,D,D,gl_MatrixUseAccumulator>
+layout(local_size_x=L*WAVES) in;
+#include "quad.inc"
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Pairs {uvec2 P[];};
+layout(binding=0) readonly buffer Codes {uvec4 Q[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(binding=1) readonly buffer Vectors {uvec4 V[];};
+#if OP==38 || OP==31
+layout(push_constant) uniform Pair {uint a,b,c,d,e,f,g,h,i;} pp;
+struct Args {uint a,b,c,d,e,f,g,h,i;};
+#else
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#endif
+shared float16_t probe[256];
+shared float result[WAVES*T*D*D];
+#ifdef TERNARY
+#include "warp.inc"
+#endif
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+void verifyLayout(uint lane){
+    for(uint k=gl_LocalInvocationID.x;k<256;k+=L*WAVES)probe[k]=float16_t(k);
+    barrier();
+    A a; B b;
+    coopMatLoad(a,probe,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(b,probe,0,D,gl_CooperativeMatrixLayoutRowMajor);
+    bool ok=a.length()==16*D/L&&b.length()==16*D/L;
+    for(uint i=0;i<a.length();i++){
+#if D==16
+        uint ia=lane/4*16+lane%4*2+(i/4)*128+((i/2)%2)*8+i%2;
+        uint ib=lane/4+lane%4*32+(i/4)*8+((i/2)%2)*128+(i%2)*16;
+#else
+        uint ia=lane*2+(i/2)*16+i%2;
+        uint ib=lane+i*8;
+#endif
+        ok=ok&&uint(a[i])==ia&&uint(b[i])==ib;
+    }
+#if OP==18
+    // Grouped attention reads each accumulator element in registers.
+    for(uint k=gl_LocalInvocationID.x;k<256;k+=L*WAVES)result[k]=float(k);
+    barrier();
+    C acc;
+    coopMatLoad(acc,result,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    ok=ok&&acc.length()==8;
+    for(uint i=0;i<acc.length();i++){
+        uint ic=(lane/4+(i/4)*8)*16+lane%4*2+(i/2%2)*8+i%2;
+        ok=ok&&uint(acc[i])==ic;
+    }
+#elif OP==29
+    // Xe scales FP32 dot products by output channel, so also verify that
+    // every element owned by a lane is from that column.
+    for(uint k=gl_LocalInvocationID.x;k<64;k+=L*WAVES)result[k]=float(k);
+    barrier();
+    C acc;
+    coopMatLoad(acc,result,0,8,gl_CooperativeMatrixLayoutRowMajor);
+    ok=ok&&acc.length()==8;
+    for(uint k=0;k<acc.length();k++)ok=ok&&uint(acc[k])==k*8+lane;
+#endif
+    if(gl_SubgroupID==0)X[lane]=ok?1:0;
+}
+f16vec2 pairAt(uint q,uint k,float16_t f){
+    return unpackFloat2x16((q<<(14-k*2))&0xc000c000u)*f;
+}
+void main(){
+#if OP==38 || OP==31
+    // K and V share shape and rotation layout. The optional second
+    // slice uses the four free push constants for its own offsets.
+    bool second=gl_WorkGroupID.z==1;
+    Args p=Args(second?pp.c:pp.a,second?pp.d:pp.b,6656,256,
+                second?pp.g:pp.e,second?pp.h:pp.f,0,0,pp.i);
+#endif
+    uint lane=gl_SubgroupInvocationID;
+#if OP==29
+    verifyLayout(lane);
+#else
+#if OP==18
+    if(p.c==0){verifyLayout(lane);return;}
+#endif
+#if OP==27
+    // Visit all token tiles for eight adjacent vocabulary tiles together.
+    uint batch=(gl_WorkGroupID.x/8)*D*T;
+    uint first=(gl_WorkGroupID.y*8+gl_WorkGroupID.x%8)*D;
+#else
+    uint batch=gl_WorkGroupID.y*D*T;
+    uint first=gl_WorkGroupID.x*D;
+#endif
+    C acc[T];
+    [[unroll]] for(uint n=0;n<T;n++)acc[n]=C(0.0);
+#if D==16
+#if OP==46
+    // Keep the same K partition and summation order as Split32 while
+    // limiting the workgroup to a single 32-row x 16-channel tile.
+    for(uint base=gl_WorkGroupID.z*64;base<p.c;base+=gl_NumWorkGroups.z*64){
+#elif OP==40
+    for(uint block=0;block<p.c;block+=128)
+    [[unroll]] for(uint sub=0;sub<2;sub++){
+        uint base=block+64*sub;
+#else
+    for(uint base=gl_SubgroupID*64;base<p.c;base+=WAVES*64){
+#endif
+#ifdef VOCAB
+        uint idx=first*(p.c/32)+base/2+lane;
+        uvec4 z=Q[p.e/4+idx];
+        uvec2 u=z.xy,v=z.zw;
+        f16vec2 scales=unpackFloat2x16(W[p.f+idx/4]);
+        float16_t f=scales.x,h=scales.y;
+#elif OP==38
+        uint j=((first+lane/4)*p.c+base)/16+lane%4;
+        uint j2=j+p.c/2;
+        uvec2 u=quadCodes(W[p.e+j*2],W[p.e+j*2+1]);
+        uvec2 v=quadCodes(W[p.e+j2*2],W[p.e+j2*2+1]);
+        float16_t f=float16_t(halfAt(p.f,j/4)),h=float16_t(halfAt(p.f,j2/4));
+#else
+        uvec2 codes=P[p.e/2+(first/16)*(p.c/2)+base/2+lane];
+        f16vec2 coeff=f16vec2(tritScales(first/16,base/64,lane)*0.5);
+#endif
+        [[unroll]] for(uint part=0;part<4;part++){
+            B b;
+            [[unroll]] for(uint k=0;k<2;k++){
+#ifndef TERNARY
+                f16vec2 x=quadPair(u,part*2+k)*f;
+                f16vec2 y=quadPair(v,part*2+k)*h;
+#else
+                f16vec2 x=pairAt(codes.x,part*2+k,coeff.x);
+                f16vec2 y=pairAt(codes.y,part*2+k,coeff.y);
+#endif
+                b[2*k]=x.x;b[2*k+1]=x.y;b[4+2*k]=y.x;b[5+2*k]=y.y;
+            }
+            [[unroll]] for(uint n=0;n<T;n++){
+                A a;
+                // A lane consumes a complete 16-byte activation fragment.
+                uint offset=p.a+(batch+n*16)*p.c/2+base*8+part*128;
+                uvec4 packed=V[offset/4+lane];
+                [[unroll]] for(uint k=0;k<4;k++){
+                    f16vec2 x=unpackFloat2x16(packed[k]);
+                    a[2*k]=x.x;a[2*k+1]=x.y;
+                }
+                acc[n]=coopMatMulAdd(a,b,acc[n]);
+            }
+        }
+    }
+#else
+    // Two matrix products share one Q4 scale. Accumulate the unscaled
+    // values exactly representable in FP16, then scale the FP32 fragment.
+    for(uint tile=gl_SubgroupID*2;tile<p.c/16;tile+=2*WAVES){
+        C part[T];
+        [[unroll]] for(uint n=0;n<T;n++)part[n]=C(0.0);
+#if OP==31
+        // K/V stays row-major for single-row vector kernels.
+        float f=halfAt(p.f,(first+lane)*(p.c/64)+tile/4);
+#else
+        float f=halfAt(p.f,first*(p.c/64)+tile/4*8+lane);
+#endif
+        [[unroll]] for(uint sub=0;sub<2;sub++){
+            B b;
+#if OP==31
+            uint pos=p.e+((first+lane)*(p.c/16)+tile+sub)*2;
+            uvec2 codes=quadCodes(W[pos],W[pos+1]);
+#else
+            uint pos=p.e+(first*(p.c/16)+(tile+sub)*8+lane)*2;
+            uvec2 codes=uvec2(W[pos],W[pos+1]);
+#endif
+            [[unroll]] for(uint k=0;k<8;k++){
+                f16vec2 x=quadPair(codes,k);
+                b[2*k]=x.x;b[2*k+1]=x.y;
+            }
+            [[unroll]] for(uint n=0;n<T;n++){
+                A a;
+                // Each set of eight lanes reads two contiguous runs of eight vectors.
+                uint offset=p.a+(batch+n*8)*p.c/2+(tile+sub)*64+lane*4;
+                uvec4 lo=V[offset/4],hi=V[offset/4+8];
+                [[unroll]] for(uint k=0;k<8;k++){
+                    f16vec2 x=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+                    a[2*k]=x.x;a[2*k+1]=x.y;
+                }
+                part[n]=coopMatMulAdd(a,b,part[n]);
+            }
+        }
+        [[unroll]] for(uint n=0;n<T;n++)
+        [[unroll]] for(uint k=0;k<8;k++)acc[n][k]+=part[n][k]*f;
+    }
+#endif
+#if WAVES==1
+    // The startup probe verifies both rows and columns of this fragment.
+    // A subgroup that owns its whole tile can store directly from registers.
+    uint baseCol=first+lane%4*2;
+    uint dst=p.b;
+#if OP==46
+    dst+=gl_WorkGroupID.z*p.i*p.d;
+#endif
+#ifdef TERNARY
+    vec2 lo=unpackHalf2x16(W[p.h+baseCol/2]);
+    vec2 hi=unpackHalf2x16(W[p.h+baseCol/2+4]);
+#endif
+    [[unroll]] for(uint n=0;n<T;n++)
+    [[unroll]] for(uint i=0;i<8;i++){
+        uint col=baseCol+i/2%2*8+i%2;
+        uint row=batch+n*16+lane/4+i/4*8;
+        float value=acc[n][i];
+#ifdef TERNARY
+        value*=(i/2%2==0?lo:hi)[i%2];
+#endif
+        if(row<p.i)X[dst+row*p.d+col]=floatBitsToUint(value);
+    }
+#else
+    uint outBase=gl_SubgroupID*T*D*D;
+    [[unroll]] for(uint n=0;n<T;n++)
+        coopMatStore(acc[n],result,outBase+n*D*D,D,gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+#if D==16
+    for(uint j=gl_LocalInvocationID.x;j<T*D*D;j+=L*WAVES){
+        float v=0;
+        [[unroll]] for(uint w=0;w<WAVES;w++)v+=result[w*T*D*D+j];
+        uint col=first+j%D;
+#ifdef TERNARY
+        v*=halfAt(p.h,col);
+#endif
+        if(batch+j/D<p.i)X[p.b+(batch+j/D)*p.d+col]=floatBitsToUint(v);
+    }
+#else
+    uint row=first+lane;
+    for(uint n=gl_SubgroupID;n<T*D;n+=WAVES){
+        float v=0;
+        [[unroll]] for(uint w=0;w<WAVES;w++)v+=result[w*T*D*D+n*D+lane];
+        if(batch+n<p.i)X[p.b+(batch+n)*p.d+row]=floatBitsToUint(v);
+    }
+#endif
+#endif
+#endif
+}

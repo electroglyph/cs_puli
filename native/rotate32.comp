@@ -1,0 +1,57 @@
+#version 450
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_control_flow_attributes : require
+// One 32-lane subgroup transforms 512 values. The first five butterfly
+// stages use lane shuffles, the last four operate within registers.
+layout(local_size_x=32) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) readonly buffer Input {float X[];};
+layout(binding=1) writeonly buffer Output {uint U[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float tile[16][33];
+void main(){
+    uint group=gl_WorkGroupID.x,t=gl_WorkGroupID.y;
+    bool multi=(p.i&7u)>=2;
+    uint section=multi?group/13:0;
+    uint start=(multi?group%13:group)*512;
+    uint diag=section==0?p.d:section==1?p.e:section==2?p.f:p.g;
+    uint dest=p.b+section*p.h;
+    uint lane=gl_SubgroupInvocationID;
+    float a[16];
+    [[unroll]] for(uint i=0;i<16;i++){
+        uint j=start+i*32+lane;
+        float v=X[p.a+t*p.c+j];
+        if(!multi&&p.h!=0){
+            float gate=X[p.h+t*p.c+j];
+            v*=gate/(1.0+exp(-gate));
+        }
+        a[i]=v*unpackHalf2x16(W[diag+j/2])[lane%2];
+    }
+    [[unroll]] for(uint h=1;h<32;h*=2)
+    [[unroll]] for(uint i=0;i<16;i++){
+        float peer=subgroupShuffleXor(a[i],h);
+        a[i]=peer+((lane&h)!=0?-a[i]:a[i]);
+    }
+    [[unroll]] for(uint h=1;h<16;h*=2)
+    [[unroll]] for(uint i=0;i<8;i++){
+        uint j=i+(i&~(h-1));
+        float x=a[j],y=a[j+h];
+        a[j]=x+y;
+        a[j+h]=x-y;
+    }
+    [[unroll]] for(uint i=0;i<16;i++)tile[i][lane]=a[i];
+    barrier();
+    [[unroll]] for(uint i=0;i<8;i++){
+        uint k=lane%2*16+i;
+        uint pair=packHalf2x16(vec2(tile[lane/2][k],tile[lane/2][k+8])*0.04419417382415922);
+        if(p.i>=32){
+            // Pack both token halves and both K pairs into each lane's uvec4.
+            uint idx=start/16+lane;
+            U[dest+t/16*8*p.c+(idx/4)*512+i/2*128+(t%8*4+idx%4)*4+t%16/8*2+i%2]=pair;
+        }else if(p.i>=8 && section<2){
+            U[dest+start/2+lane*8+i]=pair;
+        }else{
+            U[dest+t*(p.c/2)+start/2+i*32+lane]=pair;
+        }
+    }
+}

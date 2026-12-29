@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+if [[ ! -x "$root/artifacts/puli/Puli.Cli" ]]; then
+    echo "Build the runtime first with ./build.sh" >&2
+    exit 1
+fi
+exec "$root/artifacts/puli/Puli.Cli" "$@"

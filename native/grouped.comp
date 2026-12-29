@@ -1,0 +1,130 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// One workgroup shares a KV tile between eight query heads. Subgroups
+// first own eight positions each, then one softmax each, then 16 output
+// dimensions each. Accumulation and online normalization use FP32.
+#define S 64
+#define A coopmat<float16_t,gl_ScopeSubgroup,8,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,8,gl_MatrixUseB>
+#define F coopmat<float,gl_ScopeSubgroup,8,8,gl_MatrixUseAccumulator>
+#define U [[unroll]]
+#define CACHE(pos) ((p.a==0 ? M[p.b+slot*8192+(pos)/16]*16+(pos)%16 : slot*p.a+(pos)%p.a)*256)
+layout(local_size_x=S) in;
+layout(binding=1) buffer Work {float X[];};
+layout(binding=2) readonly buffer Cache {uint C[];};
+layout(binding=2) readonly buffer Packed {uvec4 V[];};
+layout(binding=3) readonly buffer Metadata {uint M[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float weights[8*S];
+shared float16_t soft[8*S];
+shared uint address[S];
+shared float scale[8],total[8];
+shared uint fragment[512];
+void main(){
+    uint lane=gl_SubgroupInvocationID, sg=gl_SubgroupID,t=gl_WorkGroupID.y;
+    uint l=sg*8+lane;
+    uint slot=M[4*t+2],endPos=M[4*t+1]+1;
+    uint first=(p.a!=0 && endPos>2048)?endPos-2048:0;
+    uint head=(gl_WorkGroupID.x%4)*8;
+#if OP==49
+    uint part=gl_WorkGroupID.x/4;
+    uint span=((endPos-first+S*p.g-1)/(S*p.g))*S;
+    first+=part*span;
+    endPos=min(endPos,first+span);
+#endif
+    uint q=t*4096+head*128;
+    uint kv=(head/16)*64;
+    U for(uint i=0;i<8;i++){
+        uint off=p.c+q+i*128+l*2;
+        fragment[l+i*S]=packHalf2x16(vec2(X[off],X[off+1]));
+    }
+    barrier();
+    float m=-3.402823e38,denom=0;
+    F value[128/S];
+    U for(uint j=0;j<128/S;j++)value[j]=F(0.0);
+    for(uint base=first;base<endPos;base+=S){
+        uint count=min(endPos-base,uint(S));
+        // Mask the final tile after loading only valid page addresses.
+        uint pos=base+min(l,count-1);
+        uint key=CACHE(pos)+kv;
+        address[l]=key+128;
+        F dotTile=F(0.0);
+        U for(uint h=0;h<128;h+=16){
+            A a;
+            U for(uint k=0;k<8;k++){
+                f16vec2 x=unpackFloat2x16(fragment[k*64+h/2+lane]);
+                a[k*2]=x.x;a[k*2+1]=x.y;
+            }
+            B b;
+            uvec4 lo=V[key/4+h/8],hi=V[key/4+h/8+1];
+            U for(uint k=0;k<8;k++){
+                f16vec2 x=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+                b[2*k]=x.x;b[2*k+1]=x.y;
+            }
+            dotTile=coopMatMulAdd(a,b,dotTile);
+        }
+        U for(uint j=0;j<8;j++)weights[j*S+l]=l<count?dotTile[j]*0.08838834764831845:-3.402823e38;
+        barrier();
+        {
+            float z[S/8];
+            float maxV=m;
+            U for(uint j=0;j<S/8;j++){
+                z[j]=weights[sg*S+j*8+lane];
+                maxV=max(maxV,z[j]);
+            }
+            maxV=subgroupMax(maxV);
+            float alpha=exp(m-maxV);
+            m=maxV;
+            float sum=0;
+            U for(uint j=0;j<S/8;j++){
+                float b=exp(z[j]-m);
+                soft[sg*S+j*8+lane]=float16_t(b);
+                sum+=b;
+            }
+            denom=denom*alpha+subgroupAdd(sum);
+            if(lane==0){scale[sg]=alpha;total[sg]=denom;}
+        }
+        barrier();
+        U for(uint j=0;j<8;j++){
+            U for(uint d=0;d<128/S;d++)value[d][j]*=scale[j];
+        }
+        U for(uint i=0;i<S;i+=16){
+            A a;
+            coopMatLoad(a,soft,i,S,gl_CooperativeMatrixLayoutRowMajor);
+            // Each cache word supplies the even and odd output fragments.
+            B odd,even;
+            U for(uint k=0;k<16;k++){
+                f16vec2 pair=unpackFloat2x16(C[address[i+k]+l]);
+                even[k]=pair.x;odd[k]=pair.y;
+            }
+            value[0]=coopMatMulAdd(a,even,value[0]);
+            value[1]=coopMatMulAdd(a,odd,value[1]);
+        }
+        barrier();
+    }
+#if OP==49
+    // Each subgroup owns the running maximum of a single query head.
+    if(lane==0){
+        uint dst=p.f+((t*32+head+sg)*p.g+part)*130;
+        X[dst+128]=m;
+        X[dst+129]=denom;
+    }
+    U for(uint j=0;j<8;j++){
+        uint dst=p.f+((t*32+head+j)*p.g+part)*130;
+        X[dst+l*2]=value[0][j];
+        X[dst+l*2+1]=value[1][j];
+    }
+#else
+    U for(uint j=0;j<8;j++){
+        U for(uint d=0;d<128/S;d++){
+            uint off=q+j*128+l*2+d;
+            float gate=X[p.d+off];
+            X[p.e+off]=value[d][j]/total[j]/(1.0+exp(-gate));
+        }
+    }
+#endif
+}

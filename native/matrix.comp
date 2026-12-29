@@ -1,0 +1,68 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+// Subgroups share one 64 x 64 x 32 matrix tile.
+layout(local_size_x=128) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {float X[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float16_t weights[64*32];
+shared float16_t inputs[64*32];
+shared float results[64*64];
+uint byteAt(uint base,uint i){return (W[base+i/4]>>((i%4)*8))&255;}
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+#if OP==15
+#define D 16
+#define WIDTH 32
+#else
+#define D 8
+#define WIDTH 8
+#endif
+#define A coopmat<float16_t,gl_ScopeSubgroup,D,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,D,gl_MatrixUseB>
+#define C coopmat<float,gl_ScopeSubgroup,D,D,gl_MatrixUseAccumulator>
+void main(){
+    uint lane=gl_LocalInvocationID.x;
+    uint first=gl_WorkGroupID.x*64;
+    uint batch=gl_WorkGroupID.y*64;
+    uint row=first+lane%64;
+    uint sg=gl_SubgroupID;
+    C acc[32/D][WIDTH/D];
+    [[unroll]] for(uint n=0;n<32/D;n++)
+        [[unroll]] for(uint m=0;m<WIDTH/D;m++)acc[n][m]=C(0.0);
+    for(uint base=0;base<p.c;base+=32){
+        uint j=(row*p.c+base)/16+lane/64;
+        uint bits=W[p.e+j];
+        uint g=(byteAt(p.g,j/4)>>((j%4)*2))&3;
+        float gain=(g==0?0.62:g==1?0.86:g==2?1.12:1.48);
+        float factor=gain*exp2((float(byteAt(p.f,j/8))-128.0)/24.0);
+        [[unroll]] for(uint k=0;k<16;k++)
+            weights[((lane/64)*16+k)*64+lane%64]=float16_t((float(int(bits<<(30-k*2))>>30))*factor);
+        [[unroll]] for(uint n=0;n<16;n++){
+            uint tok=lane/32+n*4;
+            inputs[tok*32+lane%32]=float16_t(batch+tok<p.i?X[p.a+(batch+tok)*p.c+base+lane%32]:0.0);
+        }
+        barrier();
+        [[unroll]] for(uint k=0;k<32;k+=16){
+            A a[32/D];B b[WIDTH/D];
+            [[unroll]] for(uint n=0;n<32/D;n++)
+                coopMatLoad(a[n],inputs,((sg/(64/WIDTH))*32+n*D)*32+k,32,gl_CooperativeMatrixLayoutRowMajor);
+            [[unroll]] for(uint m=0;m<WIDTH/D;m++)
+                coopMatLoad(b[m],weights,k*64+(sg%(64/WIDTH))*WIDTH+m*D,64,gl_CooperativeMatrixLayoutRowMajor);
+            [[unroll]] for(uint n=0;n<32/D;n++)
+                [[unroll]] for(uint m=0;m<WIDTH/D;m++)
+                    acc[n][m]=coopMatMulAdd(a[n],b[m],acc[n][m]);
+        }
+        barrier();
+    }
+    [[unroll]] for(uint n=0;n<32/D;n++)
+        [[unroll]] for(uint m=0;m<WIDTH/D;m++)
+            coopMatStore(acc[n][m],results,((sg/(64/WIDTH))*32+n*D)*64+(sg%(64/WIDTH))*WIDTH+m*D,64,gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    float r=halfAt(p.h,row);
+    for(uint n=lane/64;n<64;n+=2)
+        if(batch+n<p.i)X[p.b+(batch+n)*p.d+row]=results[n*64+lane%64]*r;
+}

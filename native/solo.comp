@@ -1,0 +1,93 @@
+#version 450
+// Single row with 16 stripes along K. Each stripe reads eight consecutive
+// Q4 channels or eight pairs of ternary channels (m, m+8).
+#define G 16
+#if OP==25
+#define R 2
+#else
+#define R 1
+#endif
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#include "quad.inc"
+layout(local_size_x=8*G) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) readonly buffer Vectors {uvec4 V[];};
+layout(binding=1) buffer Work {uint X[];};
+#if OP==25
+struct Matrix {uint a,b,c,d,e,f,g,h,i;};
+layout(push_constant) uniform Args {Matrix matrices[2];};
+#define p matrices[gl_WorkGroupID.z]
+#else
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+#endif
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+shared float partial[8*R*G];
+void main(){
+    uint l=gl_LocalInvocationID.x;
+    uint row=gl_WorkGroupID.x*8*R+l%8;
+    uint lane=l/8;
+    float acc[R];
+    [[unroll]] for(uint m=0;m<R;m++)acc[m]=0;
+    for(uint i=lane;i<p.c/16;i+=G){
+        float f[R];
+#if OP==25
+        uint j=row/16*p.c+i*16+(row%8)*2;
+        uint u=row/16*(p.c/16)+i/8*8+row%8;
+        uvec2 q=uvec2(W[p.e+j],W[p.e+j+1]);
+        uint gg=W[p.g+u];
+        uint ss=(W[p.f+u/2]>>((u%2)*16))&65535;
+        [[unroll]] for(uint m=0;m<R;m++){
+            uint g=(gg>>(m*16+(i%8)*2))&3;
+            uint idx=(ss>>(m*8))&255;
+            f[m]=uintBitsToFloat(W[320+idx*4+g]);
+        }
+#else
+        uint j=(gl_WorkGroupID.x*(p.c/2)+i*8+l%8)*2;
+        uvec2 q=uvec2(W[p.e+j],W[p.e+j+1]);
+        f[0]=halfAt(p.f,gl_WorkGroupID.x*(p.c/8)+i/4*8+l%8);
+#endif
+#if OP==25
+        // Read the full group of 16 activations with two vector loads.
+        uint base=p.a/4+i*2;
+        uvec4 lo=V[base],hi=V[base+1];
+#else
+        uint base=p.a+i/32*256+i%32;
+#endif
+        f16vec2 a[R],b[R];
+        [[unroll]] for(uint m=0;m<R;m++){a[m]=f16vec2(0);b[m]=f16vec2(0);}
+        [[unroll]] for(uint k=0;k<8;k++){
+#if OP==25
+            f16vec2 x=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+#else
+            f16vec2 x=unpackFloat2x16(X[base+k*32]);
+#endif
+            [[unroll]] for(uint m=0;m<R;m++){
+#if OP==25
+                f16vec2 w=unpackFloat2x16((q[m]<<(14-k*2))&0xc000c000u);
+#else
+                f16vec2 w=quadPair(q,k);
+#endif
+                if(k%2==0)a[m]+=w*x;else b[m]+=w*x;
+            }
+        }
+        [[unroll]] for(uint m=0;m<R;m++){
+            vec2 r=vec2(a[m]+b[m]);
+            acc[m]+=(r.x+r.y)*f[m];
+        }
+    }
+    [[unroll]] for(uint m=0;m<R;m++){
+        partial[lane*8*R+l%8+m*8]=acc[m];
+    }
+    barrier();
+    if(l<8*R){
+        float sum=0;
+        [[unroll]] for(uint w=0;w<G;w++)sum+=partial[w*8*R+l];
+        uint ch=gl_WorkGroupID.x*8*R+l;
+#if OP==25
+        sum*=halfAt(p.h,ch)*0.5;
+#endif
+        X[p.b+ch]=floatBitsToUint(sum);
+    }
+}

@@ -1,0 +1,100 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+// One subgroup per output channel. Activations are transposed by the
+// rotation pass, so both activation and weight reads are contiguous.
+layout(local_size_x=128) in;
+#include "quad.inc"
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+uint byteAt(uint base,uint i){return (W[base+i/4]>>((i%4)*8))&255;}
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+#if OP == 10 || OP == 12 || OP == 23
+#define ROWS 1
+#else
+#define ROWS 4
+#endif
+#if OP>=23
+// The two narrow K/V projections only have 256 output channels.
+// Give each channel a workgroup, sharing the existing 32-wide input packing.
+shared float partial[ROWS*8];
+#endif
+void main(){
+#if OP>=23
+    uint row=gl_WorkGroupID.x;
+    // In a paired dispatch the second z slice uses V's independent
+    // activation, result, code and scale offsets.
+    bool second=gl_WorkGroupID.z==1;
+    uint src=second?p.c:p.a, dst=second?p.d:p.b;
+    uint weights=second?p.g:p.e, scales=second?p.h:p.f;
+#else
+    uint row=(gl_WorkGroupID.x+65535u*gl_WorkGroupID.z)*4+gl_SubgroupID;
+    if(row>=p.d)return;
+#endif
+    uint lane=gl_SubgroupInvocationID;
+    uint first=gl_WorkGroupID.y*ROWS;
+    float acc[ROWS];
+    [[unroll]] for(uint n=0;n<ROWS;n++)acc[n]=0;
+#if OP>=23
+    for(uint i=lane+gl_SubgroupID*gl_SubgroupSize;i<416;i+=128){
+        uint j=row*416+i;
+        uvec2 codes=quadCodes(W[weights+j*2],W[weights+j*2+1]);
+        float f=halfAt(scales,j/4);
+#else
+    for(uint i=lane;i<p.c/16;i+=32){
+        uint j=row*(p.c/16)+i;
+#if OP < 12
+        uint q=W[p.e+j];
+        uint g=(byteAt(p.g,j/4)>>((j%4)*2))&3;
+        float f=uintBitsToFloat(W[320+byteAt(p.f,j/8)*4+g]);
+#else
+        uvec2 codes=quadCodes(W[p.e+j*2], W[p.e+j*2+1]);
+        float f=halfAt(p.f,j/4);
+#endif
+#endif
+        [[unroll]] for(uint n=0;n<ROWS;n++){
+#if OP<23
+            if(first+n>=p.i)continue;
+            uint base=p.a+(first+n)*p.c/2+(i/32)*256+i%32;
+#else
+            // Rotated scratch is padded to 64 rows, including the final K/V tile.
+            uint base=src+(first+n)*3328+(i/32)*256+i%32;
+#endif
+            f16vec2 a=f16vec2(0),b=f16vec2(0);
+            [[unroll]] for(uint k=0;k<8;k++){
+#if OP < 12
+                f16vec2 w=unpackFloat2x16((q<<(14-k*2))&0xc000c000u);
+#else
+                f16vec2 w=quadPair(codes,k);
+#endif
+                f16vec2 x=unpackFloat2x16(X[base+k*32]);
+                if(k%2==0)a+=w*x;else b+=w*x;
+            }
+            vec2 r=vec2(a+b);
+            acc[n]+=(r.x+r.y)*f;
+        }
+    }
+    [[unroll]] for(uint n=0;n<ROWS;n++){
+        float sum=subgroupAdd(acc[n]);
+#if OP>=23
+        if(lane==0)partial[gl_SubgroupID*ROWS+n]=sum;
+#else
+#if OP < 12
+        sum*=halfAt(p.h,row)*0.5;
+#endif
+        if(lane==0&&first+n<p.i)X[p.b+(first+n)*p.d+row]=floatBitsToUint(sum);
+#endif
+    }
+#if OP>=23
+    barrier();
+    uint n=gl_LocalInvocationID.x;
+    if(n<ROWS&&first+n<p.i){
+        float sum=0;
+        for(uint w=0;w<gl_NumSubgroups;w++)sum+=partial[w*ROWS+n];
+        X[dst+(first+n)*256+row]=floatBitsToUint(sum);
+    }
+#endif
+}

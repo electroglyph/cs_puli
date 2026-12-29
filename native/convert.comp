@@ -1,0 +1,87 @@
+#version 450
+// A 16-trit group straddles four base-3 bytes. The table after the upload
+// directory expands each byte into five 2-bit digits, least significant first.
+layout(local_size_x=128) in;
+layout(binding=0) readonly buffer Weights { uint W[]; };
+layout(binding=1) writeonly buffer Work { uint X[]; };
+layout(push_constant) uniform Args { uint a,b,c,d,warp; } p;
+uint expand(uint i) {
+    uint packed = W[p.a + i/4];
+    return W[64 + ((packed >> (8*(i%4))) & 255)];
+}
+// The 32-lane layout pairs channels r and r+8 in 16x64 tiles.
+// The 8-lane layout places eight consecutive channels together. Each
+// 16-value group has two words with nibbles k and k+8 in opposite halves.
+void tileHead(uint i){
+    uint width=p.d/16;
+    uint row=i/width, col=i%width;
+    uint dst=(row/8)*width*8+col*8+row%8;
+    if(p.warp!=0)
+        dst=(row/16)*width*16+(col/4)*64+(row%8)*8+(col%4)*2+row%16/8;
+    uint lo=W[p.a+i*2],hi=W[p.a+i*2+1];
+    X[dst*2]=(lo&65535)|(hi<<16);
+    X[dst*2+1]=(lo>>16)|(hi&0xffff0000u);
+    // Two adjacent half scales per word, one scale per 64 values.
+    if(i<p.c/8){
+        uint pair=i*2;
+        uint stride=p.d/64;
+        uint j=(pair/8/stride*8+pair%8)*stride+pair/8%stride;
+        if(p.warp!=0){
+            j=(i/8/stride*16+i%8)*stride+i/8%stride;
+            uint shift=(j%2)*16;
+            X[p.c*2+i]=((W[p.b+j/2]>>shift)&65535)|((W[p.b+j/2+4*stride]>>shift)<<16);
+            return;
+        }
+        uint shift=(j%2)*16;
+        X[p.c*2+i]=((W[p.b+j/2]>>shift)&65535)|((W[p.b+(j+stride)/2]>>shift)<<16);
+    }
+}
+void main() {
+    uint outWord = gl_GlobalInvocationID.x;
+    if(p.d!=0){tileHead(outWord);return;}
+    uint first = (outWord * 16) / 5;
+    uint shift = (outWord % 5) * 2;
+    uint low = expand(first) | (expand(first+1)<<10) | (expand(first+2)<<20);
+    uint q = (low>>shift) | (expand(first+3)<<(30-shift));
+    // Signed 2-bit digits {11,00,01} also give the two high bits
+    // of half-precision {-2,0,+2} for the vector and matrix paths.
+    uint dst=outWord;
+    // Only use the tiled representation after the register probe succeeds.
+    // p.b is the input width and p.c the number of expanded code words.
+    if(p.b!=0){
+        uint row=outWord/(p.b/16);
+        uint i=outWord%(p.b/16);
+        // A 16 x 16 tile consists of eight pairs of channels (l, l+8).
+        // Each pair shares a 32-bit gain word and a 16-bit scale pair for
+        // every 128 inputs. Both single-row and matrix kernels use this order.
+        uint width=p.b/128;
+        uint codeWords=p.c;
+        if(outWord<p.c/16){
+            uint pair=outWord;
+            uint channel=(pair/8/width)*16+pair%8;
+            uint col=(pair/8)%width;
+            uint src=p.a+codeWords+codeWords/32;
+            uint j=channel*width+col;
+            uint lo=W[src+j/2],hi=W[src+j/2+4*width];
+            uint shift=(j%2)*16;
+            X[codeWords+codeWords/32+pair]=((lo>>shift)&65535)|((hi>>shift)<<16);
+        }
+        if(outWord<p.c/32){
+            uint pair=outWord*2;
+            uint channel=(pair/8/width)*16+pair%8;
+            uint col=(pair/8)%width;
+            uint packed=0;
+            for(uint k=0;k<4;k++){
+                uint j=(channel+k/2+(k%2)*8)*width+col;
+                uint u=(W[p.a+codeWords+j/4]>>(8*(j%4)))&255;
+                packed|=u<<(8*k);
+            }
+            X[codeWords+outWord]=packed;
+        }
+        if(p.warp!=0)
+            dst=(row/16)*p.b+(i/4)*64+(row%8)*8+(i%4)*2+row%16/8;
+        else
+            dst=(row/16)*p.b+i*16+(row%8)*2+row%16/8;
+    }
+    X[dst] = (~q&0x55555555u)|(~(q|(q<<1))&0xaaaaaaaau);
+}

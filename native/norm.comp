@@ -1,0 +1,63 @@
+#version 450
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x=512) in;
+// NVIDIA preloads both scales. Arc can overlap residual reads with the
+// first reduction, but keeping both scale vectors live slows down SIMD16.
+layout(constant_id=0) const bool preload=false;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {float X[];};
+layout(binding=3) readonly buffer Metadata {uint M[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float sums[64];
+float reduceSums(uint lane,uint base){
+    if(gl_SubgroupSize==16)return subgroupAdd(sums[base+lane]+sums[base+lane+16]);
+    return subgroupAdd(lane<16?sums[base+lane]:0.0);
+}
+float normWeight(uint base, uint j){
+    uint bits=W[base+j/2];
+    return uintBitsToFloat((bits>>((j&1)*16))<<16);
+}
+void main(){
+    uint t=gl_WorkGroupID.y,l=gl_LocalInvocationID.x;
+    uint src=p.a+((p.d&4)!=0?M[t*4+3]:t)*6656;
+    uint dst=p.b+t*6656;
+    bool loadResidual=preload||gl_SubgroupSize==16;
+    float v[13],weight[13],residual[13],next[13],sum=0;
+    [[unroll]] for(uint i=0;i<13;i++){
+        uint j=l+512*i;
+        v[i]=X[src+j];
+        sum+=v[i]*v[i];
+        if(loadResidual)residual[i]=(p.d&2)!=0?X[dst+j]:0.0;
+        if(preload){
+            weight[i]=p.c!=0?normWeight(p.c,j)+float(p.d&1):1.0;
+            next[i]=p.e!=0?1.0+normWeight(p.e,j):0.0;
+        }
+    }
+    float part=subgroupAdd(sum);
+    if(subgroupElect())sums[gl_SubgroupID]=part;
+    barrier();
+    uint lane=gl_SubgroupInvocationID;
+    float norm=reduceSums(lane,0);
+    float f=inversesqrt(norm/6656.0+((p.d&2)!=0?1e-8:1e-5));
+    [[unroll]] for(uint i=0;i<13;i++){
+        uint j=l+i*512;
+        float w=preload?weight[i]:(p.c!=0?normWeight(p.c,j)+float(p.d&1):1.0);
+        float r=loadResidual?residual[i]:((p.d&2)!=0?X[dst+j]:0.0);
+        v[i]=v[i]*f*w+r;
+        X[dst+j]=v[i];
+    }
+    if(p.e!=0){
+        sum=0;
+        [[unroll]] for(uint i=0;i<13;i++)sum+=v[i]*v[i];
+        part=subgroupAdd(sum);
+        if(subgroupElect())sums[32+gl_SubgroupID]=part;
+        barrier();
+        norm=reduceSums(lane,32);
+        f=inversesqrt(norm/6656.0+1e-5);
+        [[unroll]] for(uint i=0;i<13;i++){
+            uint j=l+i*512;
+            X[src+j]=v[i]*f*(preload?next[i]:1.0+normWeight(p.e,j));
+        }
+    }
+}

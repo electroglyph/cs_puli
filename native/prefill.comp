@@ -1,0 +1,46 @@
+#version 450
+// A workgroup produces 32 token rows x 64 output channels. Each invocation
+// accumulates a 4x4 fragment. Decode packed weights once per tile.
+layout(local_size_x=128) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=1) buffer Work {float X[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared float weights[32][64];
+shared float inputs[32][33];
+uint byteAt(uint base,uint i){return (W[base+i/4]>>((i%4)*8))&255;}
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+void main(){
+    uint lane=gl_LocalInvocationID.x;
+    uint first=gl_WorkGroupID.x*64;
+    uint batch=gl_WorkGroupID.y*32;
+    uint row=first+lane%64;
+    uint col=lane%16;
+    uint token=lane/16;
+    vec4 acc[4];
+    for(uint n=0;n<4;n++)acc[n]=vec4(0);
+    for(uint base=0;base<p.c;base+=32){
+        uint j=(row*p.c+base)/16+lane/64;
+        uint bits=W[p.e+j];
+        uint g=(byteAt(p.g,j/4)>>((j%4)*2))&3;
+        float gain=(g==0?0.62:g==1?0.86:g==2?1.12:1.48);
+        float factor=gain*exp2((float(byteAt(p.f,j/8))-128.0)/24.0);
+        for(uint k=0;k<16;k++)
+            weights[(lane/64)*16+k][lane%64]=(float(int(bits<<(30-k*2))>>30))*factor;
+        for(uint n=lane/32;n<32;n+=4)
+            inputs[n][lane%32]=batch+n<p.i?X[p.a+(batch+n)*p.c+base+lane%32]:0.0;
+        barrier();
+        for(uint k=0;k<32;k++){
+            vec4 w=vec4(weights[k][col],weights[k][col+16],weights[k][col+32],weights[k][col+48]);
+            for(uint n=0;n<4;n++)acc[n]+=w*inputs[token+n*8][k];
+        }
+        barrier();
+    }
+    for(uint m=0;m<4;m++){
+        uint outRow=first+col+m*16;
+        float refScale=halfAt(p.h,outRow);
+        for(uint n=0;n<4;n++){
+            uint r=batch+token+n*8;
+            if(r<p.i)X[p.b+r*p.d+outRow]=acc[n][m]*refScale;
+        }
+    }
+}
