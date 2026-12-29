@@ -35,6 +35,7 @@
 #endif
 layout(local_size_x=32*WAVES) in;
 layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Codes {uvec4 D[];};
 layout(binding=0) readonly buffer Pairs {uvec2 P[];};
 layout(binding=1) buffer Work {uint X[];};
 layout(binding=1) readonly buffer Vectors {uvec4 V[];};
@@ -88,7 +89,6 @@ void main(){
         [[unroll]] for(uint sub=0;sub<4;sub++){
             uint tile=block*4+sub;
             [[unroll]] for(uint j=0;j<N;j++){
-                // Reuse the 16x64 upload format shared with single-token Stripe.
                 uint idx=(group+j)*width+block*64+l%8*8+l/8;
 #ifdef TERNARY
                 uint pair=(group+j)*(width/16)+block/2*8+l%8;
@@ -101,7 +101,7 @@ void main(){
 #endif
                 B b;
 #ifdef TERNARY
-                uint q=W[codes+idx+sub*2];
+                uint q=D[codes/4+(group+j)*(width/4)+block*16+l][sub];
                 float16_t f=float16_t(uintBitsToFloat(W[320+scale*4+((gain>>(sub*2))&3)])*0.5);
 #elif OP==38
                 uvec2 raw=P[codes/2+col*(width/16)+tile];
@@ -121,8 +121,8 @@ void main(){
                     b[2*k]=v.x;b[2*k+1]=v.y;
                 }
                 [[unroll]] for(uint n=0;n<T;n++){
-                    uint off=src/4+(batch+n*16)*(width/8)+tile*32+l*2;
-                    uvec4 lo=V[off],hi=V[off+1];
+                    uint off=src/4+(batch+n*16)*(width/8)+tile*32+l;
+                    uvec4 lo=V[off],hi=V[off+16];
                     A a;
                     [[unroll]] for(uint k=0;k<8;k++){
                         f16vec2 v=unpackFloat2x16(k<4?lo[k]:hi[k-4]);

@@ -47,7 +47,7 @@ void main(){
     // Write the same activation fragments as the target rotation kernels.
     uint pair=g*128+l,r=pair%8,tile=pair/8;
     uint j=tile*16+(p.g!=0?r*2:r);
-    uint offset=p.d==32?t/16*8*p.c+tile*128+t%16*8+r:
+    uint offset=p.d==32?t/16*8*p.c+tile*128+r/4*64+t%16*4+r%4:
         p.d==8?t/8*4*p.c+tile*64+r*4+t%4+t%8/4*32:
         t/16*8*p.c+(tile/4)*512+r/2*128+(t%8*4+tile%4)*4+t%16/8*2+r%2;
     U[p.b+offset]=packHalf2x16(inputPair(t,j,p.g!=0?1:8));

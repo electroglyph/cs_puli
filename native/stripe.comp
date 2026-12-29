@@ -13,6 +13,7 @@ layout(binding=1) readonly buffer Packed {uvec4 V[];};
 layout(binding=1) buffer Work {uint X[];};
 layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
 #include "warp.inc"
+layout(constant_id=0) const bool rdna=false;
 shared float partial[WAVES][16];
 void main(){
     uint lane=gl_SubgroupInvocationID;
@@ -20,7 +21,8 @@ void main(){
     uint group=gl_WorkGroupID.x;
     vec2 sum=vec2(0);
     for(uint i=wave;i<p.c/64;i+=WAVES){
-        uvec2 q=Q[p.e/2+group*(p.c/2)+i*32+lane];
+        uint start=p.e+group*p.c+i*64;
+        uvec2 q=rdna?uvec2(W[start+lane],W[start+lane+32]):Q[start/2+lane];
         vec2 f=tritScales(group,i,lane);
         uint base=p.a/4+i*8+lane%4*2;
         uvec4 lo=V[base],hi=V[base+1];

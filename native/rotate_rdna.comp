@@ -1,0 +1,56 @@
+#version 450
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x=128) in;
+layout(binding=0) readonly buffer Weights {uvec2 W[];};
+layout(binding=1) readonly buffer Input {vec4 X[];};
+layout(binding=1) writeonly buffer Output {uvec4 U[];};
+layout(binding=1) writeonly buffer Scalar {uint S[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+shared vec4 tile[128];
+void main(){
+    uint group=gl_WorkGroupID.x,t=gl_WorkGroupID.y;
+    bool multi=(p.i&7u)>=2;
+    uint section=multi?group/13:0;
+    uint start=(multi?group%13:group)*128;
+    uint diag=section==0?p.d:section==1?p.e:section==2?p.f:p.g;
+    uint dest=(p.b+section*p.h)/4;
+    uint l=gl_LocalInvocationID.x;
+    uint j=start+l;
+    vec4 a=X[(p.a+t*p.c)/4+j];
+    if(!multi&&p.h!=0){
+        vec4 gate=X[(p.h+t*p.c)/4+j];
+        a*=gate/(1.0+exp(-gate));
+    }
+    uvec2 v=W[diag/2+j];
+    a*=vec4(unpackHalf2x16(v.x),unpackHalf2x16(v.y));
+    // Preserve the scalar transform order. Four contiguous channels
+    // start in one lane, then five stages span a wave of 32 lanes.
+    a=a.xxzz+vec4(1,-1,1,-1)*a.yyww;
+    a=a.xyxy+vec4(1,1,-1,-1)*a.zwzw;
+    [[unroll]] for(uint h=1;h<32;h*=2)
+        a=subgroupShuffleXor(a,h)+((l&h)!=0?-a:a);
+    tile[l]=a;
+    barrier();
+    // Combine the four waves. Each writes a different 128-channel
+    // quarter, with the low and high halves of each 16-value group paired.
+    uint k=l%32;
+    vec4 x=tile[k],y=tile[k+32],z=tile[k+64],w=tile[k+96];
+    vec4 lo=(l&32)==0?x+y:x-y;
+    vec4 hi=(l&32)==0?z+w:z-w;
+    vec4 outv=(l<64?lo+hi:lo-hi)*0.04419417382415922;
+    vec4 peer=subgroupShuffleXor(outv,2);
+    if((l&2)!=0)return;
+    uvec4 packed;
+    [[unroll]] for(uint i=0;i<4;i++)packed[i]=packHalf2x16(vec2(outv[i],peer[i]));
+    uint idx=l/4;
+    if(p.i>=64){
+        U[dest+t/16*2*p.c+(start/4+idx)*32+t%16+k%2*16]=packed;
+    }else if(section<2){
+        U[dest+start/2+idx*2+k%2]=packed;
+    }else{
+        // The single-token K/V kernel reads across groups of 32.
+        [[unroll]] for(uint i=0;i<4;i++)
+            S[dest*4+start*2+idx+(k%2*4+i)*32]=packed[i];
+    }
+}

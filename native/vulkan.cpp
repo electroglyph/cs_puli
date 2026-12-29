@@ -132,7 +132,8 @@ struct Device {
     bool rdna = false;
     std::filesystem::path shaderFile(uint op) const {
         bool wave = rdna && (op == Direct16 || (op >= Trit32 && op <= KeyValue32) ||
-                             op == Trit32Wide || op == DraftQ16 || op == DraftDense16 || op == DraftWide16);
+                             op == Rotate32 || op == Trit32Wide || op == DraftQ16 ||
+                             op == DraftDense16 || op == DraftWide16);
         return shaderPath / ((wave ? "rdna" : "") + std::to_string(op) + ".spv");
     }
     VkPipeline pipelines[PipelineCount]{};
@@ -444,11 +445,11 @@ struct Device {
                 cp.stage.pNext = &req;
                 cp.stage.flags = VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
             }
-            VkBool32 preload = props.vendorID == 0x10de;
-            VkSpecializationMapEntry entry{0, 0, sizeof(preload)};
-            VkSpecializationInfo normSpec{1, &entry, sizeof(preload), &preload};
-            if (i == 14)
-                cp.stage.pSpecializationInfo = &normSpec;
+            VkBool32 flag = i == Stripe ? rdna : props.vendorID == 0x10de;
+            VkSpecializationMapEntry entry{0, 0, sizeof(flag)};
+            VkSpecializationInfo spec{1, &entry, sizeof(flag), &flag};
+            if (i == 14 || i == Stripe)
+                cp.stage.pSpecializationInfo = &spec;
             auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &cp, nullptr, &pipelines[i]);
             vkDestroyShaderModule(device, module, nullptr);
             if (direct32 || direct8 || narrow || i == Attention8)
@@ -592,7 +593,7 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
                                 d->sets + layer, 0, nullptr);
         vkCmdBindPipeline(d->cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pipelines[Convert]);
         auto convert = [&](Args args, uint count, const VkBufferCopy *copies) {
-            args.e = d->direct == Direct16;
+            args.e = d->direct == Direct16 ? (d->rdna ? 2 : 1) : 0;
             vkCmdPushConstants(d->cmd, d->pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(args),
                                &args);
             vkCmdDispatch(d->cmd, args.c / 128, 1, 1);

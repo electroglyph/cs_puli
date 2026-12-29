@@ -46,13 +46,13 @@ if (OP == 0) {
     }
 #ifndef __CUDACC__
     // Layouts 16 and 24 pack 8-row fragments, with K/V included for 24.
-    // Layouts 32 and 64 pack 16-row fragments. RDNA (64) keeps each row contiguous.
+    // Layouts 32 and 64 pack 16-row fragments. RDNA (64) groups each half-row into one vector.
     if(p.i>=16 && (section<2 || p.i>=24)){
         for(uint i=l;i<256;i+=128){
             uint k=(i%32)*16+i/32;
             uint packed=packHalf2x16(vec2(s[k],s[k+8])*0.04419417382415922);
             uint idx=(start+k)/16,r=i/32;
-            if(p.i>=64)U[dest+(t/16)*8*p.c+idx*128+t%16*8+r]=packed;
+            if(p.i>=64)U[dest+(t/16)*8*p.c+idx*128+r/4*64+t%16*4+r%4]=packed;
             else if(p.i<32)U[dest+(t/8)*4*p.c+idx*64+r*4+t%4+t%8/4*32]=packed;
             else U[dest+(t/16)*8*p.c+(idx/4)*512+r/2*128+(t%8*4+idx%4)*4+t%16/8*2+r%2]=packed;
         }

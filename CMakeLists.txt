@@ -83,6 +83,10 @@ if(PULI_VULKAN)
       DEPENDS "native/${SHADER}" native/ops.inc native/attention.inc native/attention8.inc native/select.inc native/quad.inc native/warp.inc VERBATIM)
     list(APPEND SHADERS "${OUT}/${OP}.spv")
   endforeach()
+  add_custom_command(OUTPUT "${OUT}/rdna41.spv"
+    COMMAND Vulkan::glslc -O --target-env=vulkan1.3 "${CMAKE_CURRENT_SOURCE_DIR}/native/rotate_rdna.comp" -o "${OUT}/rdna41.spv"
+    DEPENDS native/rotate_rdna.comp VERBATIM)
+  list(APPEND SHADERS "${OUT}/rdna41.spv")
   # Alternate register layout for AMD wave32 cooperative matrices.
   foreach(OP 18 35 36 37 38 40 51 53 61)
     add_custom_command(OUTPUT "${OUT}/rdna${OP}.spv"

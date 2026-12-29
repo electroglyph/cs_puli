@@ -78,7 +78,10 @@ void main() {
             }
             X[codeWords+outWord]=packed;
         }
-        if(p.warp!=0)
+        // Wave32 WMMA consumes all 64 inputs for a channel in one uvec4.
+        if(p.warp==2)
+            dst=(row/16)*p.b+(i/4)*64+(row%16)*4+i%4;
+        else if(p.warp!=0)
             dst=(row/16)*p.b+(i/4)*64+(row%8)*8+(i%4)*2+row%16/8;
         else
             dst=(row/16)*p.b+i*16+(row%8)*2+row%16/8;
