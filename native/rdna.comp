@@ -11,12 +11,18 @@
 #define A coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>
 #define B coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>
 #define C coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
-#if OP==18 || OP==35 || OP==40
+#if OP>=63 || OP==18 || OP==35 || OP==40
 #define TERNARY
 #endif
 // T counts 16-row tiles, N counts 16-channel tiles. Only single-tile
 // kernels split the inner reduction across waves.
-#if OP==40 || OP==35 || OP==37 || OP==61
+#if OP==63
+#define T 5
+#elif OP==64
+#define T 11
+#elif OP==65
+#define T 8
+#elif OP==40 || OP==35 || OP==37 || OP==61
 #define T 2
 #else
 #define T 1
@@ -28,7 +34,7 @@
 #else
 #define WAVES 1
 #endif
-#if OP==40
+#if OP==40 || OP==63 || OP==65
 #define N 2
 #else
 #define N 1
@@ -70,7 +76,7 @@ void main(){
     if(p.c==0){verifyLayout(lane);return;}
 #endif
     uint group=gl_WorkGroupID.x,batch=gl_WorkGroupID.y*16*T;
-#if OP==40 || OP==35 || OP==61
+#if OP>=63 || OP==40 || OP==35 || OP==61
     // Schedule the row tiles of neighboring channels together for cache reuse.
     uint linear=gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x;
     group=linear/(gl_NumWorkGroups.y*4)*4+linear%4;
@@ -121,7 +127,12 @@ void main(){
                     b[2*k]=v.x;b[2*k+1]=v.y;
                 }
                 [[unroll]] for(uint n=0;n<T;n++){
-                    uint off=src/4+(batch+n*16)*(width/8)+tile*32+l;
+                    // The rotated input is only padded to a 64-row boundary.
+                    uint rowBase=batch+n*16;
+#if T>2
+                    rowBase=min(rowBase,(p.i-1)&~15u);
+#endif
+                    uint off=src/4+rowBase*(width/8)+tile*32+l;
                     uvec4 lo=V[off],hi=V[off+16];
                     A a;
                     [[unroll]] for(uint k=0;k<8;k++){

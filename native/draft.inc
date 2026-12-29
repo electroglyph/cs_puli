@@ -21,7 +21,7 @@ API const char *draft_init(Device *d, uint bytes) try {
     ca.commandPool = d->draftPool;
     ca.commandBufferCount = Device::draftVariants;
     VK(vkAllocateCommandBuffers(d->device, &ca, d->draftCmd));
-    for (uint op = DraftQ8; op < PipelineCount; op++) {
+    for (uint op = DraftQ8; op <= DraftWide8; op++) {
         bool matrix = op < DraftPack || op >= DraftWide16;
         if (matrix && (op % 2 ? 16u : 8u) != tile)
             continue;

@@ -69,6 +69,9 @@ enum Pipeline {
     DraftPrefix,
     DraftWide16,
     DraftWide8,
+    Rdna80,
+    Rdna176,
+    Rdna128,
     PipelineCount
 };
 struct Device {
@@ -131,7 +134,7 @@ struct Device {
     bool xe = false;
     bool rdna = false;
     std::filesystem::path shaderFile(uint op) const {
-        bool wave = rdna && (op == Direct16 || (op >= Trit32 && op <= KeyValue32) ||
+        bool wave = rdna && (op >= Rdna80 || op == Direct16 || (op >= Trit32 && op <= KeyValue32) ||
                              op == Rotate32 || op == Trit32Wide || op == DraftQ16 ||
                              op == DraftDense16 || op == DraftWide16);
         return shaderPath / ((wave ? "rdna" : "") + std::to_string(op) + ".spv");
@@ -403,11 +406,13 @@ struct Device {
         xe = fast && props.vendorID == 0x8086 && limits.minSubgroupSize <= 16 &&
              limits.maxComputeWorkgroupSubgroups >= 32;
         rdna = matrix == Matrix16 && props.vendorID == 0x1002;
-        for (int i = 0; i < DraftQ8; i++) {
+        for (int i = 0; i < PipelineCount; i++) {
+            if ((i >= DraftQ8 && i <= DraftWide8) || (i >= Rdna80 && !rdna))
+                continue;
             // Grouped attention and split prefill use a different fragment layout.
             if (rdna && i >= Grouped32 && i <= SplitGrouped32)
                 continue;
-            bool direct32 = i == Direct16 || (i >= Trit32 && i <= SplitGrouped32);
+            bool direct32 = i >= Rdna80 || i == Direct16 || (i >= Trit32 && i <= SplitGrouped32);
             bool direct8 = usesMatrix8(i) || i == Rotate16 || i == Quad1 || i == Trit1;
             bool narrow = i == KeyValue1 || i == KeyValue4;
             if (i == Attention8 && (!xe || limits.minSubgroupSize > 8))
@@ -747,6 +752,21 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
             if (matrix16 && ternary && rows == 1) {
                 op = Stripe;
                 groups /= 16;
+            } else if (matrix16 && d->rdna && ternary && rows > 64 && args.d % 128 == 0 &&
+                       d->pipelines[Rdna80] && d->pipelines[Rdna176] && d->pipelines[Rdna128]) {
+                // Reuse each expanded weight across more prompt rows. Minimize
+                // padded work, favoring the 128-row kernel on ties.
+                uint tiles = (rows + 15) / 16;
+                uint height = 8;
+                op = Rdna128;
+                for (uint t : {5u, 11u}) {
+                    if ((tiles + t - 1) / t * t < (tiles + height - 1) / height * height) {
+                        height = t;
+                        op = t == 5 ? Rdna80 : Rdna176;
+                    }
+                }
+                groups /= op == Rdna176 ? 16 : 32;
+                rows = (tiles + height - 1) / height;
             } else if (split || (matrix16 && ternary && args.d % 128 == 0 && d->pipelines[Prefill32] &&
                                  (rows >= 128 || (rows > 32 && args.d == 19968)))) {
                 // Visit all prompt tiles for the same 128 channels together.
