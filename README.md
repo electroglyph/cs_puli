@@ -2,6 +2,35 @@
 
 Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs for tokenization and continuously batches requests on a single GPU.
 
+## Radeon 8060S on Linux
+
+With the two checkpoints in `~/LLM`, build once and use the streaming chat launcher.
+
+```sh
+./build.sh -DPULI_CUDA=OFF
+./puli-fast 'Why does ice float?'
+```
+
+The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. Set `PULI_MODEL` and `PULI_DRAFT` to change the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
+
+On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
+
+| Proposals | Pooled decode tokens/s | Same token IDs as target |
+|---:|---:|---:|
+| Target only | 24.87 | — |
+| 7 | 46.46 | 8/8 |
+| 11 | 48.31 | 8/8 |
+| 15 | 50.38 | 8/8 |
+
+These [paired measurements](benchmarks/dflash-radeon-8060s.jsonl) use one warmed run per prompt and width, greedy decoding and an 80-token limit. Rates exclude model loading and prompt prefill. The probe bypasses the scheduler and history lookup. Reproduce with the .NET SDK on PATH and `DOTNET_ROOT` set for a user-local SDK.
+
+```sh
+dotnet build tools/DraftProbe -c Release
+python3 tools/DraftProbe/probe.py --backend vulkan \
+  --draft "$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64" \
+  --limit 80 --lengths 7 11 15 | python3 tools/DraftProbe/summary.py
+```
+
 ## Parallel DFlash requests
 
 All rates are **tokens/sec**. Each burst runs concurrent requests on one GPU. The workload mixes eight prompts covering code, prose, math, copying and structured extraction. Every concurrency level uses the same prompt mix, with greedy decoding, default DFlash settings, prompt lookup disabled and no prefix reuse.

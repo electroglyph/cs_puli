@@ -1,0 +1,154 @@
+#version 460
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#include "quad.inc"
+// RDNA 3 wave32 WMMA replicates a full input row / weight column in
+// both half-waves. Each lane receives eight alternating output rows.
+#define A coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseA>
+#define B coopmat<float16_t,gl_ScopeSubgroup,16,16,gl_MatrixUseB>
+#define C coopmat<float,gl_ScopeSubgroup,16,16,gl_MatrixUseAccumulator>
+#if OP==18 || OP==35 || OP==40
+#define TERNARY
+#endif
+// T counts 16-row tiles, N counts 16-channel tiles. Only single-tile
+// kernels split the inner reduction across waves.
+#if OP==40 || OP==35 || OP==37 || OP==61
+#define T 2
+#else
+#define T 1
+#endif
+#if OP==18
+#define WAVES 2
+#elif OP==38 || OP==51 || OP==53
+#define WAVES 4
+#else
+#define WAVES 1
+#endif
+#if OP==40
+#define N 2
+#else
+#define N 1
+#endif
+layout(local_size_x=32*WAVES) in;
+layout(binding=0) readonly buffer Weights {uint W[];};
+layout(binding=0) readonly buffer Pairs {uvec2 P[];};
+layout(binding=1) buffer Work {uint X[];};
+layout(binding=1) readonly buffer Vectors {uvec4 V[];};
+layout(push_constant) uniform Args {uint a,b,c,d,e,f,g,h,i;} p;
+float halfAt(uint base,uint i){return unpackHalf2x16(W[base+i/2])[i%2];}
+#if OP==18
+shared float16_t probe[256];
+shared float result[256];
+void verifyLayout(uint lane){
+    for(uint k=gl_LocalInvocationID.x;k<256;k+=32*WAVES){
+        probe[k]=float16_t(k);
+        result[k]=float(k);
+    }
+    barrier();
+    A a; B b; C c;
+    coopMatLoad(a,probe,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(b,probe,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    coopMatLoad(c,result,0,16,gl_CooperativeMatrixLayoutRowMajor);
+    bool ok=a.length()==16 && b.length()==16 && c.length()==8;
+    for(uint i=0;i<a.length();i++)ok=ok && uint(a[i])==lane%16*16+i;
+    for(uint i=0;i<b.length();i++)ok=ok && uint(b[i])==lane%16+i*16;
+    for(uint i=0;i<c.length();i++)ok=ok && uint(c[i])==lane+i*32;
+    if(gl_SubgroupID==0)X[lane]=ok?1:0;
+}
+#endif
+#if WAVES>1
+shared float partial[WAVES][256];
+#endif
+void main(){
+    uint lane=gl_SubgroupInvocationID,l=lane%16;
+#if OP==18
+    if(p.c==0){verifyLayout(lane);return;}
+#endif
+    uint group=gl_WorkGroupID.x,batch=gl_WorkGroupID.y*16*T;
+#if OP==40 || OP==35 || OP==61
+    // Schedule the row tiles of neighboring channels together for cache reuse.
+    uint linear=gl_WorkGroupID.y*gl_NumWorkGroups.x+gl_WorkGroupID.x;
+    group=linear/(gl_NumWorkGroups.y*4)*4+linear%4;
+    batch=linear/4%gl_NumWorkGroups.y*16*T;
+#endif
+    uint width=p.c,stride=p.d,src=p.a,dst=p.b,codes=p.e,scales=p.f;
+#if OP==38
+    width=6656;stride=256;
+    if(gl_WorkGroupID.z==1){src=p.c;dst=p.d;codes=p.g;scales=p.h;}
+#endif
+    group*=N;
+    uint col=group*16+l;
+    C acc[T*N];
+    [[unroll]] for(uint n=0;n<T*N;n++)acc[n]=C(0.0);
+    for(uint block=gl_SubgroupID;block<width/64;block+=WAVES){
+        [[unroll]] for(uint sub=0;sub<4;sub++){
+            uint tile=block*4+sub;
+            [[unroll]] for(uint j=0;j<N;j++){
+                // Reuse the 16x64 upload format shared with single-token Stripe.
+                uint idx=(group+j)*width+block*64+l%8*8+l/8;
+#ifdef TERNARY
+                uint pair=(group+j)*(width/16)+block/2*8+l%8;
+                uint gain=W[p.g+pair]>>(16*(l/8)+8*(block%2));
+                uint scale=(W[p.f+pair/2]>>(16*(pair%2)+8*(l/8)))&255;
+#elif OP==38
+                float16_t f=float16_t(halfAt(scales,col*(width/64)+block));
+#elif OP!=53
+                float16_t f=float16_t(halfAt(scales,(group+j)*(width/4)+block*16+(l%8)*2+l/8));
+#endif
+                B b;
+#ifdef TERNARY
+                uint q=W[codes+idx+sub*2];
+                float16_t f=float16_t(uintBitsToFloat(W[320+scale*4+((gain>>(sub*2))&3)])*0.5);
+#elif OP==38
+                uvec2 raw=P[codes/2+col*(width/16)+tile];
+                uvec2 q=quadCodes(raw.x,raw.y);
+#elif OP!=53
+                uvec2 q=P[codes/2+idx+sub*2];
+#endif
+                [[unroll]] for(uint k=0;k<8;k++){
+#ifdef TERNARY
+                    f16vec2 v=unpackFloat2x16((q<<(14-k*2))&0xc000c000u)*f;
+#elif OP==53
+                    uint word=W[codes+col*(width/2)+tile*8+k];
+                    f16vec2 v=f16vec2(uintBitsToFloat(word<<16),uintBitsToFloat(word&0xffff0000u));
+#else
+                    f16vec2 v=quadPair(q,k)*f;
+#endif
+                    b[2*k]=v.x;b[2*k+1]=v.y;
+                }
+                [[unroll]] for(uint n=0;n<T;n++){
+                    uint off=src/4+(batch+n*16)*(width/8)+tile*32+l*2;
+                    uvec4 lo=V[off],hi=V[off+1];
+                    A a;
+                    [[unroll]] for(uint k=0;k<8;k++){
+                        f16vec2 v=unpackFloat2x16(k<4?lo[k]:hi[k-4]);
+                        a[2*k]=v.x;a[2*k+1]=v.y;
+                    }
+                    acc[n*N+j]=coopMatMulAdd(a,b,acc[n*N+j]);
+                }
+            }
+        }
+    }
+#if WAVES>1
+    [[unroll]] for(uint i=0;i<8;i++)partial[gl_SubgroupID][lane+i*32]=acc[0][i];
+    barrier();
+    if(gl_SubgroupID!=0)return;
+#endif
+    [[unroll]] for(uint n=0;n<T;n++)
+    [[unroll]] for(uint j=0;j<N;j++)
+    [[unroll]] for(uint i=0;i<8;i++){
+        uint row=batch+n*16+i*2+lane/16;
+        float value=acc[n*N+j][i];
+#if WAVES>1
+        [[unroll]] for(uint w=1;w<WAVES;w++)value+=partial[w][lane+i*32];
+#endif
+#ifdef TERNARY
+        value*=halfAt(p.h,col+j*16);
+#endif
+        if(row<p.i)X[dst+row*stride+col+j*16]=floatBitsToUint(value);
+    }
+}

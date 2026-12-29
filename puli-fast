@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Greedy streaming with the local INT4 assistant on the Radeon 8060S.
+set -euo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+draft="${PULI_DRAFT:-$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64}"
+exec "$root/puli" chat "$@" --backend vulkan --profile stream --draft "$draft" --lookahead 15

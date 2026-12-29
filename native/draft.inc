@@ -22,7 +22,7 @@ API const char *draft_init(Device *d, uint bytes) try {
         bool matrix = op < DraftPack || op >= DraftWide16;
         if (matrix && (op % 2 ? 16u : 8u) != tile)
             continue;
-        std::ifstream file(d->shaderPath / (std::to_string(op) + ".spv"), std::ios::binary | std::ios::ate);
+        std::ifstream file(d->shaderFile(op), std::ios::binary | std::ios::ate);
         if (!file)
             throw std::runtime_error("Missing DFlash shader. Rebuild Vulkan.");
         std::vector<uint> code(size_t(file.tellg()) / 4);
@@ -102,8 +102,15 @@ API const char *draft_run(Device *d, const Command *commands, uint n, const uint
                 last = c.layer;
             }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, d->pipelines[c.op]);
+            // Pack dense and G64 inputs for wave32. The shared vocabulary
+            // head uses the target rotation kernel and its layout selector.
+            Args args = c.args;
+            if (d->rdna && c.op == DraftPack)
+                args.d = 32;
+            if (d->rdna && c.op == 0 && args.i == 32)
+                args.i = 64;
             vkCmdPushConstants(cmd, d->pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Args),
-                               &c.args);
+                               &args);
             vkCmdDispatch(cmd, c.groups, c.rows, 1);
             if (measure)
                 vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, d->queries, i + 1);

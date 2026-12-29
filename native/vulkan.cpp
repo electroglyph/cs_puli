@@ -129,6 +129,12 @@ struct Device {
     int matrix = 0;
     int direct = 0;
     bool xe = false;
+    bool rdna = false;
+    std::filesystem::path shaderFile(uint op) const {
+        bool wave = rdna && (op == Direct16 || (op >= Trit32 && op <= KeyValue32) ||
+                             op == Trit32Wide || op == DraftQ16 || op == DraftDense16 || op == DraftWide16);
+        return shaderPath / ((wave ? "rdna" : "") + std::to_string(op) + ".spv");
+    }
     VkPipeline pipelines[PipelineCount]{};
     Buffer weights[60]{}, cache[60]{}, work, meta, staging, features;
     uint featureRows{};
@@ -310,8 +316,12 @@ struct Device {
                 dc.pNext = &fp16;
         }
         const char *extName = VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME;
+        // Cooperative matrices require VulkanMemoryModel. Selection atomics and
+        // draft barriers also use device scope when this feature is enabled.
+        VkPhysicalDeviceVulkanMemoryModelFeatures memoryModel{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES};
         VkPhysicalDeviceCooperativeMatrixFeaturesKHR cm{
-            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR, &memoryModel};
         uint count = 0;
         VK(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, nullptr));
         std::vector<VkExtensionProperties> ext(count);
@@ -331,7 +341,9 @@ struct Device {
                     count, {VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR});
                 VK(query(physical, &count, shapes.data()));
                 for (auto &a : shapes) {
-                    if (!cm.cooperativeMatrix || a.scope != VK_SCOPE_SUBGROUP_KHR || a.KSize != 16 ||
+                    if (!cm.cooperativeMatrix || !memoryModel.vulkanMemoryModel ||
+                        !memoryModel.vulkanMemoryModelDeviceScope ||
+                        a.scope != VK_SCOPE_SUBGROUP_KHR || a.KSize != 16 ||
                         a.MSize != a.NSize || a.AType != VK_COMPONENT_TYPE_FLOAT16_KHR ||
                         a.BType != VK_COMPONENT_TYPE_FLOAT16_KHR ||
                         a.CType != VK_COMPONENT_TYPE_FLOAT32_KHR ||
@@ -346,6 +358,7 @@ struct Device {
                     dc.enabledExtensionCount = 1;
                     dc.ppEnabledExtensionNames = &extName;
                     cm.cooperativeMatrixRobustBufferAccess = VK_FALSE;
+                    memoryModel.vulkanMemoryModelAvailabilityVisibilityChains = VK_FALSE;
                     control.pNext = &cm;
                 }
             }
@@ -388,7 +401,11 @@ struct Device {
         VK(vkCreatePipelineLayout(device, &pl, nullptr, &pipelineLayout));
         xe = fast && props.vendorID == 0x8086 && limits.minSubgroupSize <= 16 &&
              limits.maxComputeWorkgroupSubgroups >= 32;
+        rdna = matrix == Matrix16 && props.vendorID == 0x1002;
         for (int i = 0; i < DraftQ8; i++) {
+            // Grouped attention and split prefill use a different fragment layout.
+            if (rdna && i >= Grouped32 && i <= SplitGrouped32)
+                continue;
             bool direct32 = i == Direct16 || (i >= Trit32 && i <= SplitGrouped32);
             bool direct8 = usesMatrix8(i) || i == Rotate16 || i == Quad1 || i == Trit1;
             bool narrow = i == KeyValue1 || i == KeyValue4;
@@ -400,8 +417,7 @@ struct Device {
                 continue;
             if ((i == Matrix16 || i == Matrix8) && i != matrix)
                 continue;
-            std::ifstream file(std::filesystem::u8path(path) / (std::to_string(i) + ".spv"),
-                               std::ios::binary | std::ios::ate);
+            std::ifstream file(shaderFile(i), std::ios::binary | std::ios::ate);
             if (!file)
                 throw std::runtime_error("Missing Puli shader");
             std::vector<uint> code(size_t(file.tellg()) / 4);
@@ -496,8 +512,9 @@ struct Device {
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         mb.srcAccessMask = src;
         mb.dstAccessMask = dst;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
-                             1, &mb, 0, nullptr, 0, nullptr);
+        auto stage = dst == VK_ACCESS_HOST_READ_BIT ? VK_PIPELINE_STAGE_HOST_BIT
+                                                    : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, stage, 0, 1, &mb, 0, nullptr, 0, nullptr);
     }
     void bind(int layer, int source = -1) {
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -689,7 +706,7 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
             if (!embedding && matrix16 && d->pipelines[Rotate32])
                 op = Rotate32;
             if (!embedding && d->direct && (matrixRows || (matrix16 && !multi && !args.g))) {
-                uint layout = matrix8 ? (multi ? 24 : 16) : 32;
+                uint layout = matrix8 ? (multi ? 24 : 16) : (d->rdna ? 64 : 32);
                 args.i = (multi ? 5 : 0) + layout;
             } else if (!embedding && !matrixRows && (matrix16 || (matrix8 && (multi || args.g))))
                 args.i = multi ? 11 : 9; // Contiguous 16-value groups for single-row trits.
@@ -753,11 +770,12 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
                 if (ternary) {
                     // Once enough independent output tiles exist, each subgroup
                     // can finish its own K reduction without a shared merge.
-                    bool independent = rows > 64 || (args.d == 19968 && rows > 32);
+                    bool independent = rows > 64 || ((d->rdna || args.d == 19968) && rows > 32);
                     op = independent ? Trit32Wide : wide ? Trit32 : Direct16;
                 } else
                     op = kv ? KeyValue32 : wide ? Head32 : Head16;
-                groups /= 16;
+                // RDNA prefill reuses activation fragments across two channel tiles.
+                groups /= d->rdna && op == Trit32Wide ? 32 : 16;
                 rows = wide ? (rows + 31) / 32 : (rows + 15) / 16;
             } else if (matrix8 && !kv && rows == 1) {
                 op = ternary ? Trit1 : Quad1;

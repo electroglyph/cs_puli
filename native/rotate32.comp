@@ -44,7 +44,9 @@ void main(){
     [[unroll]] for(uint i=0;i<8;i++){
         uint k=lane%2*16+i;
         uint pair=packHalf2x16(vec2(tile[lane/2][k],tile[lane/2][k+8])*0.04419417382415922);
-        if(p.i>=32){
+        if(p.i>=64){
+            U[dest+t/16*8*p.c+(start/16+lane)*128+t%16*8+i]=pair;
+        }else if(p.i>=32){
             // Pack both token halves and both K pairs into each lane's uvec4.
             uint idx=start/16+lane;
             U[dest+t/16*8*p.c+(idx/4)*512+i/2*128+(t%8*4+idx%4)*4+t%16/8*2+i%2]=pair;

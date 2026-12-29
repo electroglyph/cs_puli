@@ -59,7 +59,9 @@ try
     string Get(string key, string fallback) => flags.GetValueOrDefault("--" + key, fallback);
     int Number(string key, int fallback) => int.Parse(Get(key, fallback.ToString()));
     string path = Get("model", Environment.GetEnvironmentVariable("PULI_MODEL") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "LLM", "Loyal-Puli-1.5-30B"));
-    var backend = Get("backend", "cuda") switch
+    bool Installed(string name) => File.Exists(Path.Combine(AppContext.BaseDirectory,
+        OperatingSystem.IsWindows() ? $"puli_{name}.dll" : $"libpuli_{name}.so"));
+    var backend = Get("backend", !Installed("cuda") && Installed("vulkan") ? "vulkan" : "cuda") switch
     {
         "cuda" => Backend.Cuda,
         "vulkan" => Backend.Vulkan,
