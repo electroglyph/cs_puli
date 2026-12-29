@@ -21,7 +21,9 @@ Check(Marshal.SizeOf<Command>() == 52, "Native command layout");
             tree.Scores[start + i] = 1000 + depth * 16 + i;
             for (int pred = 0; pred < 16; pred++)
             {
-                float value = i == pred ? 10 : depth == 0 && i == 1 ? 9.99f : -20;
+                // Keep the leading branch uncertain so the verifier explores its sibling.
+                bool ambiguous = pred == 0 && i == 1 && depth <= 1;
+                float value = i == pred ? 10 : ambiguous ? 9.99f : -20;
                 tree.Scores[start + 16 + 16 * pred + i] = BitConverter.SingleToInt32Bits(value);
             }
         }
