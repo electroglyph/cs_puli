@@ -91,7 +91,7 @@ template <bool Fused> __global__ void rms(const uint *W, float *X, const uint *M
             next[i] = 1.f + bitsFloat(READ16(p.e, j) << 16);
         }
     }
-    __shared__ float s[16];
+    __shared__ float s[32];
     sum = reduceSum(sum);
     if (!(l % 32))
         s[l / 32] = sum;
@@ -111,11 +111,10 @@ template <bool Fused> __global__ void rms(const uint *W, float *X, const uint *M
         for (int i = 0; i < 13; i++)
             sum = fmaf(a[i], a[i], sum);
         sum = reduceSum(sum);
-        __syncthreads();
         if (!(l % 32))
-            s[l / 32] = sum;
+            s[16 + l / 32] = sum;
         __syncthreads();
-        all = reduceSum((l % 32) < 16 ? s[l % 32] : 0.f);
+        all = reduceSum((l % 32) < 16 ? s[16 + l % 32] : 0.f);
         scale = rsqrtf(__shfl_sync(0xffffffff, all, 0) * (1.f / 6656) + 1.e-5f);
 #pragma unroll
         for (int i = 0; i < 13; i++) {
@@ -135,8 +134,19 @@ __device__ __forceinline__ half2 tritPair(uint q, int i) {
 }
 // The table covers all 256 block scales and their four gain codes.
 // Each metadata word describes two rows in one 16 x 64 weight tile.
+constexpr int factorCount = 256 * 4;
+__device__ __forceinline__ uint factorIndex(uint word, int lane) {
+    return (((word >> 8) & 255) * 4) + ((word >> (2 * (lane % 4))) & 3);
+}
 __device__ __forceinline__ float factor(const uint *W, uint word, int lane) {
-    return __uint_as_float(W[256 + (((word >> 8) & 255) * 4) + ((word >> (2 * (lane % 4))) & 3)]);
+    return __uint_as_float(W[256 + factorIndex(word, lane)]);
+}
+__global__ void packFactors(uint *W) {
+    int i = blockIdx.x * 256 + threadIdx.x;
+    W[i - factorCount] = cuda::std::bit_cast<uint>(__float2half2_rn(__uint_as_float(W[256 + i]) * 0.5f));
+}
+__device__ __forceinline__ half2 packedFactor(const uint *W, uint word, int lane) {
+    return pairBits((W - factorCount)[factorIndex(word, lane)]);
 }
 // Interleave nibbles k and k+8 in opposite halves of each word.
 __device__ __forceinline__ uint2 interleave(uint2 q) {
@@ -262,8 +272,15 @@ __device__ __forceinline__ void multiplyTiles(const uint *__restrict__ W, const 
                 u = make_uint2(z.x, 0);
                 v = make_uint2(z.y, 0);
                 uint info = W[p.f + (row / 16) * (p.c / 8) + b * 8 + lane / 4];
-                f = __float2half2_rn(factor(W, info, lane) * 0.5f);
-                h = __float2half2_rn(factor(W, info >> 16, lane) * 0.5f);
+                // The 9–16 row projection runs faster with conversion
+                // in registers. Other tiles use prepacked scale pairs.
+                if constexpr (T == 2) {
+                    f = __float2half2_rn(factor(W, info, lane) * 0.5f);
+                    h = __float2half2_rn(factor(W, info >> 16, lane) * 0.5f);
+                } else {
+                    f = packedFactor(W, info, lane);
+                    h = packedFactor(W, info >> 16, lane);
+                }
             } else if constexpr (kind == Projection::Head) {
                 uint4 q = reinterpret_cast<const uint4 *>(W + p.e)[index];
                 u = make_uint2(q.x, q.y);

@@ -79,8 +79,9 @@ struct Device {
 
         if (stream)
             cudaStreamDestroy(stream);
-        for (auto w : weights)
-            cudaFree(w);
+        for (int i = 0; i < 54; i++)
+            if (weights[i])
+                cudaFree(weights[i] - (i < 52 ? factorCount : 0));
         for (auto c : cache)
             cudaFree(c);
         cudaFree(meta);
@@ -124,8 +125,8 @@ struct Device {
             DISPATCH(3);
             DISPATCH(4);
         case 5:
-            if (cmd.rows == 1 && p.g > 1)
-                groupedAttention<true><<<2 * p.g, 32, 0, stream>>>(work, kv, meta, p);
+            if (p.g > 1)
+                groupedAttention<true><<<dim3(2 * p.g, cmd.rows), 32, 0, stream>>>(work, kv, meta, p);
             else if (cmd.rows >= 4 && p.g == 1)
                 groupedAttention<false><<<dim3(2, cmd.rows), 128, 0, stream>>>(work, kv, meta, p);
             else
@@ -277,13 +278,19 @@ API const char *draft_buffer(Device *d, void *out) try {
 
 API const char *upload(Device *d, int layer, const void *data, uint bytes, uint cache) try {
     CHECK(cudaSetDevice(d->index));
-    CHECK(cudaMalloc(&d->weights[layer], bytes));
+    // Keep the original FP32 table for single-row reductions. MMA
+    // consumes the same factors as duplicated FP16 values, including
+    // the half-scale correction for the offset-binary trit representation.
+    uint prefix = layer < 52 ? factorCount : 0;
+    CHECK(cudaMalloc(&d->weights[layer], bytes + prefix * sizeof(uint)));
+    d->weights[layer] += prefix;
     if (cache)
         CHECK(cudaMalloc(&d->cache[layer], cache));
     CHECK(cudaMemcpyAsync(d->weights[layer], data, bytes, cudaMemcpyHostToDevice, d->stream));
     if ((layer < 52 || layer == 53) && !d->scratch)
         CHECK(cudaMalloc(&d->scratch, 19968 * 6656 / 4));
     if (layer < 52) {
+        packFactors<<<factorCount / 256, 256, 0, d->stream>>>(d->weights[layer]);
         for (int i = 0; i < 6; i++) {
             auto table = static_cast<const uint *>(data) + 8 * i;
             uint *q = d->weights[layer] + table[0];

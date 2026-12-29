@@ -724,12 +724,12 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
         if (op == 1 && d->fast)
             op = 14;
         if (op == 5 && d->fast) {
-            if (matrix16 && (rows == 1 || d->rdna) && args.g > 1 && d->pipelines[SplitGrouped32]) {
+            if (matrix16 && args.g > 1 && d->pipelines[SplitGrouped32]) {
                 op = SplitGrouped32;
                 groups /= 16;
-            } else if (matrix8 && rows == 1 && args.g > 16 && d->pipelines[SplitGrouped8]) {
-                // Arc benefits from sharing K/V across decode heads only on
-                // long full-context layers. Sliding layers use at most 16 parts.
+            } else if (matrix8 && (rows > 1 ? args.g > 1 : args.g > 16) && d->pipelines[SplitGrouped8]) {
+                // Single-row Arc decode needs long contexts to amortize the
+                // shared tile. Multiple rows provide more independent groups.
                 op = SplitGrouped8;
                 groups /= 8;
             } else if (matrix16 && rows >= 32 && args.g == 1 && d->pipelines[Grouped32]) {

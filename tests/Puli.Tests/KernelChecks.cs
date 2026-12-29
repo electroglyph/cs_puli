@@ -22,7 +22,7 @@ internal static class KernelChecks
         using var gpu = new Device(options with
         {
             BatchTokens = 512
-        }, Math.Max(ProjectionChecks.WorkBytes, 4 * (scratch + 32 * 64 * 130)), meta.Length * 4);
+        }, Math.Max(ProjectionChecks.WorkBytes, 4 * (scratch + 32 * 128 * 130)), meta.Length * 4);
         gpu.Upload(52, bytes, 2304 * 1024);
         var seed = new Command(0, 52, 13, chunk, 0, 0, 6656, diagonal, qOffset, scales);
         var data = new float[chunk * 6656];
@@ -132,6 +132,17 @@ internal static class KernelChecks
                     gpu.Execute([new(5, 52, 32, narrowRows, capacity, pageBase, 0, 0, output, scratch, 1)], meta, narrow, output);
                     for (int j = 0; j < narrow.Length; j++)
                         maxError = Math.Max(maxError, Math.Abs(narrow[j] - actual[j]));
+                }
+                // Cover both multi-row split schedules, including empty
+                // partitions at the start of the prompt.
+                foreach (int batch in new[] { 2, 8, 16 })
+                {
+                    int parts = batch == 16 ? 8 : 16;
+                    var result = new float[batch * 4096];
+                    gpu.Execute([new(5, 52, 32 * parts, batch, capacity, pageBase, 0, 0, output, scratch, parts),
+                                 new(9, 52, 32, batch, 0, 0, 0, 0, output, scratch, parts)], meta, result, output);
+                    for (int j = 0; j < result.Length; j++)
+                        maxError = Math.Max(maxError, Math.Abs(result[j] - actual[j]));
                 }
                 if (gpu.SupportsDraftTree())
                 {

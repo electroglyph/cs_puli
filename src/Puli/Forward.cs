@@ -123,11 +123,17 @@ internal sealed class Forward : IDisposable
         {
             for (int i = 0; i < rows; i++)
             {
-                if (Meta[4 * i + 1] >= 384)
+                if (Meta[4 * i + 1] >= (attentionTile == 16 && !rdna ? 128 : 384))
+                {
                     partitions = 16;
+                    break;
+                }
             }
         }
-        else if (rdna && rows <= 16 && Meta[1] >= 128)
+        // CUDA already distributes these rows over four warps. On
+        // wave32 Vulkan, split long verification blocks over more groups.
+        else if (rows <= 16 && options.Backend == Backend.Vulkan && attentionTile == 16 &&
+                 Meta[1] >= (rdna ? 128 : 384))
         {
             partitions = 8;
         }
