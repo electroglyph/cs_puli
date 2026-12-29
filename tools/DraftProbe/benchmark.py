@@ -50,7 +50,7 @@ def environment():
     return env
 
 
-def metadata(backend, index):
+def metadata(backend, index, cuda_worker=False):
     meta = dict(backend=backend, device=index, utc=datetime.now(timezone.utc).isoformat(),
                 git=info("git", "rev-parse", "HEAD"), os=platform.platform(),
                 sdk=info("dotnet", "--version"), python=platform.python_version(),
@@ -62,11 +62,12 @@ def metadata(backend, index):
         meta["cmake"] = [s for s in cache.read_text(errors="replace").splitlines()
                          if s.startswith(("PULI_CUDA:", "PULI_VULKAN:", "CMAKE_CUDA_ARCHITECTURES:"))]
     if backend == "cuda":
-        python = environment()["PULI_PYTHON"]
-        meta["gpu"] = info(python, "-c", f"import torch; print(torch.cuda.get_device_name({index}))")
-        versions = info(python, "-c", "import torch,numpy,safetensors,platform; "
-                        "print(platform.python_version(),torch.__version__,numpy.__version__,safetensors.__version__)")
-        meta["worker"] = dict(zip(("python", "torch", "numpy", "safetensors"), versions.split()))
+        if cuda_worker:
+            python = environment()["PULI_PYTHON"]
+            meta["gpu"] = info(python, "-c", f"import torch; print(torch.cuda.get_device_name({index}))")
+            versions = info(python, "-c", "import torch,numpy,safetensors,platform; "
+                            "print(platform.python_version(),torch.__version__,numpy.__version__,safetensors.__version__)")
+            meta["worker"] = dict(zip(("python", "torch", "numpy", "safetensors"), versions.split()))
         meta["driver"] = info("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader").split("\n")[0]
     else:
         devices = re.split(r"(?m)^GPU\d+:", info("vulkaninfo", "--summary"))[1:]
@@ -77,14 +78,11 @@ def metadata(backend, index):
 
 
 def save_metadata(out, meta):
-    if meta["backend"] == "vulkan":
-        log = (out / "suite.log").read_text(errors="replace")
-        name = re.search(r"(?m)^Vulkan \d+: (.+)$", log)
-        if name:
-            meta["gpu"] = name[1]
-        meta["draft_path"] = "native" if "Native Vulkan DFlash" in log else "worker"
-    else:
-        meta["draft_path"] = "worker"
+    log = (out / "suite.log").read_text(errors="replace")
+    name = re.search(r"(?m)^(?:Vulkan|CUDA) \d+: (.+)$", log)
+    if name:
+        meta["gpu"] = name[1]
+    meta["draft_path"] = "native" if re.search(r"Native (CUDA|Vulkan) DFlash", log) else "worker"
     (out / "environment.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
 
@@ -96,6 +94,8 @@ def run(args, out):
         if not path.is_file() or digest(path) != expected:
             sys.exit(f"Missing or incorrect {path}. Use G64 v1 revision {REVISION}.")
     env = environment()
+    if args.cuda_worker:
+        env["PULI_DRAFT_DEVICE"] = str(args.device)
     if args.build:
         if os.name == "nt":
             command = [shutil.which("pwsh") or "powershell", "-File", "build.ps1"]
@@ -110,9 +110,9 @@ def run(args, out):
     subprocess.run(["dotnet", "build", "tools/DraftProbe", "-c", "Release", "-p:RestoreLockedMode=true"],
                    cwd=ROOT, env=env, check=True)
     subprocess.run([CLI, "verify", "--model", args.model], stdout=subprocess.DEVNULL, env=env, check=True)
-    meta = metadata(args.backend, args.device)
+    meta = metadata(args.backend, args.device, args.cuda_worker)
     tag = args.backend + str(args.device)
-    if args.backend == "cuda" and (not meta.get("gpu") or not meta.get("worker")):
+    if args.cuda_worker and (not meta.get("gpu") or not meta.get("worker")):
         sys.exit("CUDA device or dependencies unavailable. Check --device and PULI_PYTHON (torch, numpy, safetensors).")
     out.mkdir(parents=True, exist_ok=False)
     for mode in ("suite", "parallel"):
@@ -122,6 +122,8 @@ def run(args, out):
                            env=env, stdout=data, stderr=log, check=True)
         if mode == "suite":
             save_metadata(out, meta)
+            if args.backend == "cuda" and (meta["draft_path"] == "worker") != args.cuda_worker:
+                sys.exit("Unexpected CUDA draft path. Rebuild the native backend and CLI with --build.")
     for kind, prompt in PROMPTS.items():
         print(f"Timing {kind} prefill", flush=True)
         with (out / f"{kind}.log").open("wb") as log:
@@ -209,6 +211,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", action="store_true", help="Build the selected native backend and publish the CLI first")
     parser.add_argument("--backend", choices=["cuda", "vulkan"], default="vulkan")
+    parser.add_argument("--cuda-worker", action="store_true", help="Use the Python CUDA worker as a comparison")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--model", type=Path, default=os.getenv("PULI_MODEL", str(BASE)))
     parser.add_argument("--draft", type=Path, default=Path(str(BASE) + "-DFlash2-QAT-INT4-G64"))
@@ -217,6 +220,8 @@ def main():
     offline.add_argument("--compare", type=Path, nargs="+", metavar="DIR", help="Compare completed runs on different GPUs")
     offline.add_argument("--summarize", type=Path, metavar="DIR", help="Only rebuild the report for a completed run")
     args = parser.parse_args()
+    if args.cuda_worker and (args.backend != "cuda" or args.compare or args.summarize):
+        parser.error("--cuda-worker requires a new CUDA run")
     if args.summarize:
         if args.out or args.build:
             parser.error("--summarize only needs an existing run directory")

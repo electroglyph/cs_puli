@@ -67,7 +67,9 @@ internal sealed unsafe class Device : SafeHandleZeroOrMinusOneIsInvalid
     }
     internal int DraftTile()
     {
-        var tile = (delegate* unmanaged[Cdecl]<nint, int>)NativeLibrary.GetExport(library, "draft_tile");
+        if (!NativeLibrary.TryGetExport(library, "draft_tile", out nint query))
+            return 0;
+        var tile = (delegate* unmanaged[Cdecl]<nint, int>)query;
         int result = tile(handle);
         GC.KeepAlive(this);
         return result;

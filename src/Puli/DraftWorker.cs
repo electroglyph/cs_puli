@@ -7,7 +7,7 @@ namespace Puli;
 // fences the feature buffer before the next target submission can reuse it.
 internal sealed class DraftWorker : IDisposable
 {
-    private readonly VulkanDraft? native;
+    private readonly NativeDraft? native;
     private readonly Process process = null!;
     private readonly Stream input = null!, output = null!;
     private readonly nint mapped;

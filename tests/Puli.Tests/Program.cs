@@ -222,6 +222,14 @@ if (draftIndex >= 0)
         DraftPath = args[draftIndex + 1],
         DraftBypassAt = args.Contains("bypass") ? 3 : 0
     };
+if (args.Contains("native"))
+{
+    Check(options.DraftPath != null, "Pass draft PATH to the native test");
+    // A worker fallback or a history lookup could otherwise hide a broken
+    // native draft projection while the target still emits correct IDs.
+    Environment.SetEnvironmentVariable("PULI_PYTHON", Path.Combine(AppContext.BaseDirectory, "no-worker"));
+    options = options with { DisableDraftLookup = true };
+}
 if (!args.Contains("bypass")) KernelChecks.Run(options);
 if (args.Contains("kernels")) return;
 await using var engine = new PuliEngine(options);
@@ -338,9 +346,12 @@ if (options.ProposalLimit > 0)
             result.Add(id);
         return result.ToArray();
     }
-    long prior = engine.DraftLookupBlocks;
+    long prior = engine.DraftLookupBlocks, beforeCopy = engine.AcceptedTokens;
     var repeated = await Repeat(160);
-    if (options.DraftPath != null)
+    if (options.DisableDraftLookup)
+        Check(engine.DraftLookupBlocks == 0 && engine.AcceptedTokens - beforeCopy >= 100,
+            "Expected native DFlash to predict most of the copy task without lookup");
+    else if (options.DraftPath != null)
         Check(engine.DraftLookupBlocks > prior, "Expected DFlash history reuse");
     Check(repeated.Length == 160 && engine.AcceptedTokens > 0 && engine.ProposedTokens > engine.AcceptedTokens, "Expected acceptance and rejection");
     var mixed = await Task.WhenAll(Repeat(137, new Sampling(0.00001f)), Repeat(111), Generate(0));

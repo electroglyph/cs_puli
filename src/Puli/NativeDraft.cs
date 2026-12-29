@@ -4,10 +4,10 @@ using System.Text.Json;
 
 namespace Puli;
 
-// All draft work and per-slot KV live on the target Vulkan device. Descriptor
+// All draft work and per-slot KV live on the target device. Descriptor
 // sets 54..58 hold draft layers, 59 the adapter and selector, 60/61 reuse
 // the target's embedding and head. Offsets count 32-bit words.
-internal sealed class VulkanDraft
+internal sealed class NativeDraft
 {
     private const int Width = 6656, Window = 2048, Records = 256, MaxQuery = 64;
     private readonly Device device;
@@ -38,7 +38,7 @@ internal sealed class VulkanDraft
                 .SequenceEqual([1, 13, 25, 37, 49]);
     }
 
-    internal VulkanDraft(string path, Device device, Weights weights, EngineOptions options, int tile, int[] targetMeta)
+    internal NativeDraft(string path, Device device, Weights weights, EngineOptions options, int tile, int[] targetMeta)
     {
         this.device = device;
         this.weights = weights;
@@ -80,7 +80,7 @@ internal sealed class VulkanDraft
         result = Reserve(Tree == null ? MaxQuery : DraftTree.Words);
         device.InitDraft(cursor * 4);
         Upload(path, options.DraftRows);
-        Console.Error.WriteLine($"Native Vulkan DFlash-2 INT4 G64, matrix tile {tile}" + (Tree == null ? "" : ", tree verification"));
+        Console.Error.WriteLine($"Native {(options.Backend == Backend.Cuda ? "CUDA" : "Vulkan")} DFlash-2 INT4 G64, matrix tile {tile}" + (Tree == null ? "" : ", tree verification"));
     }
 
     private void Upload(string path, int cacheRows)
@@ -161,6 +161,16 @@ internal sealed class VulkanDraft
                     Add(p + conv + "kernel_projection.weight", "BF16", 1664, Width);
                     Add(p + conv + "base_kernel", "BF16", 2, 2, Width);
                 }
+            }
+            // CUDA pretiles the BF16 projections at upload. The final three
+            // header words contain their count and word offsets.
+            if (options.Backend == Backend.Cuda)
+            {
+                var dense = MemoryMarshal.Cast<byte, int>(data.AsSpan(244, 12));
+                dense[0] = i == 5 ? 1 : 2;
+                dense[1] = tensors[i == 5 ? "candidate_selector.hidden_projection.weight"
+                    : $"layers.{i}.attention_conv.kernel_projection.weight"];
+                dense[2] = i == 5 ? 0 : tensors[$"layers.{i}.mlp_conv.kernel_projection.weight"];
             }
             BitConverter.TryWriteBytes(data.AsSpan(), matrices);
             device.Upload(54 + i, data.AsSpan(0, cursor), i == 5 ? 0 : cacheRows * 1024 * 4);

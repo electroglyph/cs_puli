@@ -1,5 +1,6 @@
 #include "abi.h"
 #include <algorithm>
+#include <iterator>
 #include <cuda_fp16.h>
 #include <cuda/std/bit>
 
@@ -42,6 +43,7 @@ __global__ void run(const uint *__restrict__ W, float *X, uint *C, const uint *M
 }
 #include "fast.cuh"
 #include "gqa.cuh"
+#include "draft.cuh"
 // Tune the K partition by projection shape. Each CTA produces 64 or 128
 // channels. The 19968-wide gate and up matrices already span many SMs,
 // whereas the 4096-wide Q and attention gate need more parallelism.
@@ -57,13 +59,34 @@ static uint partitions(const Args &p) {
         return rows <= 32 ? 8 : rows <= 64 ? 4 : rows <= 128 ? 2 : 1;
     return rows <= 16 ? 8 : rows <= 32 ? 6 : rows <= 64 ? 3 : 1;
 }
+static void projectHead(const uint *w, float *work, Args p, cudaStream_t stream) {
+    auto x = reinterpret_cast<const uint *>(work + p.a);
+    auto y = work + p.b;
+    uint blocks = p.d / 64;
+    if (p.i <= 8)
+        packedGemm<1, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
+    else if (p.i <= 16)
+        packedGemm<2, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
+    else if (p.i <= 32)
+        packedGemm<4, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
+    else
+        packedGemm<8, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
+}
+
+constexpr uint minPartialWords = 256 * 4096 * 2;
 struct Device {
-    Profile profile;
+    Profile profile, draftProfile;
+    bool draftEager = std::getenv("PULI_DRAFT_EAGER") != nullptr;
     // Selection mode, full-context partition count, then row count.
     cudaGraphExec_t decode[2 * 4 * 17]{};
 
     int index;
-    uint *weights[54]{}, *cache[54]{}, *meta{};
+    uint *weights[60]{}, *cache[60]{}, *meta{};
+    uint *draftMeta{}, draftBytes{}, draftCursor{};
+    struct DraftGraph {
+        std::vector<Command> commands;
+        cudaGraphExec_t exec{};
+    } draftGraphs[24];
     float *work{};
     float *features{};
     uint featureRows{};
@@ -77,9 +100,13 @@ struct Device {
             if (graph)
                 cudaGraphExecDestroy(graph);
 
+        for (auto &graph : draftGraphs)
+            if (graph.exec)
+                cudaGraphExecDestroy(graph.exec);
+        cudaFree(draftMeta);
         if (stream)
             cudaStreamDestroy(stream);
-        for (int i = 0; i < 54; i++)
+        for (int i = 0; i < 60; i++)
             if (weights[i])
                 cudaFree(weights[i] - (i < 52 ? factorCount : 0));
         for (auto c : cache)
@@ -140,17 +167,7 @@ struct Device {
             // Vocabulary tiles use MMA even for a single row. Keep the
             // two vector thresholds in sync with the activation rotation.
             if (!p.g && p.d != 256) {
-                auto x = reinterpret_cast<const uint *>(work + p.a);
-                auto y = work + p.b;
-                uint blocks = p.d / 64;
-                if (p.i <= 8)
-                    packedGemm<1, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
-                else if (p.i <= 16)
-                    packedGemm<2, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
-                else if (p.i <= 32)
-                    packedGemm<4, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
-                else
-                    packedGemm<8, Projection::Head><<<blocks, 128, 0, stream>>>(w, x, y, p);
+                projectHead(w, work, p, stream);
             } else if (p.i > (p.g ? 1 : 2)) {
                 int tile = p.i <= 8 ? 1 : p.i <= 16 ? 2 : 4;
                 if (!p.g)
@@ -249,8 +266,7 @@ API const char *create(Device **out, int index, uint work, uint meta, uint rows,
     CHECK(cudaMalloc(&d->meta, meta));
     // The largest split ternary grid writes 256 x 4096 x 2 floats.
     // Paired K/V exceeds that bound only above 256 rows (16 splits).
-    constexpr uint tritWords = 256 * 4096 * 2;
-    CHECK(cudaMalloc(&d->partialSums, std::max(tritWords, rows * 2 * 256 * 16) * sizeof(float)));
+    CHECK(cudaMalloc(&d->partialSums, std::max(minPartialWords, rows * 2 * 256 * 16) * sizeof(float)));
     CHECK(cudaMemsetAsync(d->work, 0, work, d->stream));
     return nullptr;
 } catch (const std::exception &ex) {
@@ -287,7 +303,7 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
     if (cache)
         CHECK(cudaMalloc(&d->cache[layer], cache));
     CHECK(cudaMemcpyAsync(d->weights[layer], data, bytes, cudaMemcpyHostToDevice, d->stream));
-    if ((layer < 52 || layer == 53) && !d->scratch)
+    if (layer != 52 && !d->scratch)
         CHECK(cudaMalloc(&d->scratch, 19968 * 6656 / 4));
     if (layer < 52) {
         packFactors<<<factorCount / 256, 256, 0, d->stream>>>(d->weights[layer]);
@@ -306,27 +322,40 @@ API const char *upload(Device *d, int layer, const void *data, uint bytes, uint 
             auto q = d->weights[layer] + static_cast<const uint *>(data)[48 + i];
             interleaveQuad<<<416, 256, 0, d->stream>>>(reinterpret_cast<uint2 *>(q));
         }
-    } else if (layer == 53) {
-        // Chunk the head so the tiled copy and its scales fit inside the
-        // same temporary allocation used for expanding ternary matrices.
-        auto desc = static_cast<const uint *>(data);
-        constexpr uint chunk = 8192, codeWords = 6656 / 8, scaleWords = 6656 / 128;
-        static_assert(chunk * (codeWords + scaleWords) * sizeof(uint) <= 19968 * 6656 / 4);
-        for (uint row = 0; row < desc[2]; row += chunk) {
-            uint count = std::min(chunk, desc[2] - row);
-            uint *q = d->weights[layer] + desc[0] + row * codeWords;
-            uint *scales = d->weights[layer] + desc[3] + row * scaleWords;
-            uint *meta = d->scratch + count * codeWords;
-            tileHead<<<count * codeWords / 4 / 256, 256, 0, d->stream>>>(
-                reinterpret_cast<const uint2 *>(q), scales, reinterpret_cast<uint4 *>(d->scratch), meta);
-            CHECK(cudaMemcpyAsync(q, d->scratch, count * codeWords * sizeof(uint), cudaMemcpyDeviceToDevice,
-                                  d->stream));
-            CHECK(cudaMemcpyAsync(scales, meta, count * scaleWords * sizeof(uint), cudaMemcpyDeviceToDevice,
-                                  d->stream));
+    } else if (layer >= 53) {
+        // Reuse the vocabulary layout for the drafter. Split uploads on
+        // 16-channel boundaries so a chunk never needs the entire matrix.
+        auto table = static_cast<const uint *>(data);
+        uint count = layer == 53 ? 1 : *table++;
+        for (uint i = 0; i < count; ++i) {
+            auto desc = table + i * 4;
+            uint groups = desc[1] / 64, codeWords = groups * 8, scaleWords = groups / 2;
+            uint chunk = (19968 * 6656 / 16 / (codeWords + scaleWords)) / 16 * 16;
+            for (uint row = 0; row < desc[2]; row += chunk) {
+                uint rows = std::min(chunk, desc[2] - row);
+                uint *q = d->weights[layer] + desc[0] + row * codeWords;
+                uint *scales = d->weights[layer] + desc[3] + row * scaleWords;
+                uint *meta = d->scratch + rows * codeWords;
+                tileQ4<<<rows * codeWords / 4 / 256, 256, 0, d->stream>>>(
+                    reinterpret_cast<const uint2 *>(q), scales, reinterpret_cast<uint4 *>(d->scratch), meta, groups);
+                CHECK(cudaMemcpyAsync(q, d->scratch, rows * codeWords * sizeof(uint), cudaMemcpyDeviceToDevice,
+                                      d->stream));
+                CHECK(cudaMemcpyAsync(scales, meta, rows * scaleWords * sizeof(uint), cudaMemcpyDeviceToDevice,
+                                      d->stream));
+            }
+        }
+        if (layer >= 54) {
+            const uint *dense = static_cast<const uint *>(data) + 61;
+            uint words = (layer == 59 ? 256 : 1664) * 6656 / 2;
+            for (uint i = 0; i < dense[0]; ++i) {
+                uint *w = d->weights[layer] + dense[i + 1];
+                draft::tileDense<<<words / 4 / 256, 256, 0, d->stream>>>(w, reinterpret_cast<uint4 *>(d->scratch));
+                CHECK(cudaMemcpyAsync(w, d->scratch, words * sizeof(uint), cudaMemcpyDeviceToDevice, d->stream));
+            }
         }
     }
     CHECK(cudaStreamSynchronize(d->stream));
-    if (layer == 53) {
+    if (layer == 53 || layer == 59) {
         CHECK(cudaFree(d->scratch));
         d->scratch = nullptr;
     }
@@ -401,3 +430,5 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
 
 API uint attention_tile(Device *) { return 16; }
 API void destroy(Device *d) { delete d; }
+
+#include "draft_cuda.inc"

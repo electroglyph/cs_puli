@@ -156,17 +156,17 @@ __global__ void interleaveQuad(uint2 *data) {
     uint j = blockIdx.x * 256 + threadIdx.x;
     data[j] = interleave(data[j]);
 }
-// A warp reads all 16 channels of a 64-input vocabulary tile in one
+// A warp reads all 16 channels of a 64-input Q4 tile in one
 // contiguous range. Pair rows r and r+8 to match MMA's two output fragments.
-__global__ void tileHead(const uint2 *codes, const uint *scales, uint4 *dst, uint *meta) {
+__global__ void tileQ4(const uint2 *codes, const uint *scales, uint4 *dst, uint *meta, uint groups) {
     uint i = blockIdx.x * 256 + threadIdx.x;
-    uint row = i / (8 * 416) * 16 + (i / 4) % 8;
-    uint j = row * 416 + (i / 32) % 104 * 4 + i % 4;
-    uint2 a = interleave(codes[j]), b = interleave(codes[j + 8 * 416]);
+    uint row = i / (32 * groups) * 16 + (i / 4) % 8;
+    uint j = row * groups * 4 + (i / 32) % groups * 4 + i % 4;
+    uint2 a = interleave(codes[j]), b = interleave(codes[j + 32 * groups]);
     dst[i] = make_uint4(a.x, a.y, b.x, b.y);
     if (i % 4 == 0) {
         uint k = j / 4;
-        meta[i / 4] = __byte_perm(scales[k / 2], scales[k / 2 + 4 * 104], k % 2 ? 0x7632 : 0x5410);
+        meta[i / 4] = __byte_perm(scales[k / 2], scales[k / 2 + 4 * groups], k % 2 ? 0x7632 : 0x5410);
     }
 }
 __device__ __forceinline__ half2 quadPair(uint2 q, int i) {
@@ -221,8 +221,15 @@ __global__ void quadDot(const uint *__restrict__ W, const uint *__restrict__ x, 
         out[n * p.d + row] = (partial[n][0] + partial[n][1]) + (partial[n][2] + partial[n][3]);
     }
 }
-template <bool ternary> __device__ __forceinline__ uint scaledPair(uint2 q, half2 f, int i) {
-    half2 w = ternary ? tritPair(q.x, i) : quadPair(q, i);
+template <bool ternary, bool draft> __device__ __forceinline__ uint scaledPair(uint2 q, half2 f, int i) {
+    half2 w;
+    if constexpr (draft) {
+        // The symmetric draft matrix has an integer zero point after the
+        // loader biases the signed nibbles. Target Q4 uses a half step.
+        uint v = ((i < 4 ? q.x : q.y) >> ((i % 4) * 4)) & 0xf000fu;
+        w = __hsub2(pairBits(v | 0x64006400u), __float2half2_rn(1032.f));
+    } else
+        w = ternary ? tritPair(q.x, i) : quadPair(q, i);
     half2 h = __hmul2(w, f);
     return __half_as_ushort(h.x) | (uint(__half_as_ushort(h.y)) << 16);
 }
@@ -237,7 +244,7 @@ __device__ __forceinline__ void mma(float4 &a, uint u, uint v, uint w, uint z, u
 #endif
 }
 
-enum class Projection { Ternary, KV, Head };
+enum class Projection { Ternary, KV, Head, Draft };
 // Each warp multiplies 16*R output channels by 8*T token rows.
 // Four consecutive K16 MMA instructions consume one packed group per lane.
 // Activation pairs have the same K permutation as the ternary weight pairs.
@@ -281,7 +288,7 @@ __device__ __forceinline__ void multiplyTiles(const uint *__restrict__ W, const 
                     f = packedFactor(W, info, lane);
                     h = packedFactor(W, info >> 16, lane);
                 }
-            } else if constexpr (kind == Projection::Head) {
+            } else if constexpr (kind == Projection::Head || kind == Projection::Draft) {
                 uint4 q = reinterpret_cast<const uint4 *>(W + p.e)[index];
                 u = make_uint2(q.x, q.y);
                 v = make_uint2(q.z, q.w);
@@ -304,8 +311,8 @@ __device__ __forceinline__ void multiplyTiles(const uint *__restrict__ W, const 
             for (int r = 0; r < R; r++) {
 #pragma unroll
                 for (int i = 0; i < 4; i++) {
-                    a[r][i * 2] = scaledPair<ternary>(us[r], fs[r], pair + i);
-                    a[r][i * 2 + 1] = scaledPair<ternary>(vs[r], hs[r], pair + i);
+                    a[r][i * 2] = scaledPair<ternary, kind == Projection::Draft>(us[r], fs[r], pair + i);
+                    a[r][i * 2 + 1] = scaledPair<ternary, kind == Projection::Draft>(vs[r], hs[r], pair + i);
                 }
             }
 #pragma unroll

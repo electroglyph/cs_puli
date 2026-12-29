@@ -16,13 +16,13 @@ internal sealed class Forward : IDisposable
     internal readonly int[] Meta;
     internal readonly float[] Result;
     private bool pagesChanged = true;
-    internal VulkanDraft? OpenDraft(string path)
+    internal NativeDraft? OpenDraft(string path)
     {
-        if (options.Backend != Backend.Vulkan || Environment.GetEnvironmentVariable("PULI_DRAFT_DEVICE") != null)
+        if (Environment.GetEnvironmentVariable("PULI_DRAFT_DEVICE") != null)
             return null;
         int tile = device.DraftTile();
-        return tile != 0 && VulkanDraft.Supports(path)
-            ? new VulkanDraft(path, device, weights, options, tile, Meta) : null;
+        return tile != 0 && NativeDraft.Supports(path)
+            ? new NativeDraft(path, device, weights, options, tile, Meta) : null;
     }
     internal byte[] DraftBuffer() => device.DraftBuffer();
     internal void InvalidatePages() => pagesChanged = true;
