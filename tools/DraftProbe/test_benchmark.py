@@ -47,6 +47,31 @@ class BenchmarkTests(unittest.TestCase):
         self.assertNotIn("| replace |", doc)
         self.assertEqual(len((out / "parallel.csv").read_text().splitlines()), 11)
 
+    def test_compare_native_and_worker_on_one_device(self):
+        native = self.runs["cuda0"]
+        worker = self.root / "worker"
+        shutil.copytree(native, worker)
+        for directory, path in [(native, "native"), (worker, "worker")]:
+            meta = directory / "environment.json"
+            meta.write_text(json.dumps({**json.loads(meta.read_text()), "draft_path": path}))
+        out = self.root / "cuda-comparison"
+        with contextlib.redirect_stdout(io.StringIO()):
+            benchmark.summarize([native, worker], out)
+        for name in ("suite.csv", "parallel.csv", "prefill.csv", "README.md"):
+            self.assertIn("(worker)", (out / name).read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(SystemExit, "Duplicate"):
+            benchmark.summarize([native, native], self.root / "duplicate")
+
+    def test_cuda_path_change(self):
+        run = self.runs["cuda0"]
+        (run / "suite.log").write_text("CUDA 0: Test GPU\nNative CUDA DFlash-2 INT4 G64, matrix tile 16\n")
+        meta = {}
+        benchmark.save_metadata(run, meta)
+        self.assertEqual(meta, {"gpu": "Test GPU", "draft_path": "native"})
+        (run / "parallel.log").write_text("Cuda device 0\n")
+        with self.assertRaisesRegex(SystemExit, "Draft path changed"):
+            benchmark.check_path(run, meta, "parallel")
+
     def test_mixed_checkpoints(self):
         path = self.runs["cuda0"] / "dflash-parallel-cuda0.jsonl"
         path.write_text(path.read_text().replace(benchmark.WEIGHTS, "other", 1))

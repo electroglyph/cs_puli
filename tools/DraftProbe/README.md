@@ -4,7 +4,7 @@
 
 Run [benchmark.py](benchmark.py) from the repository root with Python 3.10 or newer. It builds the selected backend with `--build`, runs all three README workloads and writes a standalone Markdown report, CSVs, raw logs and environment details. It never edits the repository benchmark tables. The full sweep includes 16 slots and needs more GPU memory than a single chat. A run can take several minutes.
 
-1. Install the [native build prerequisites](../../docs/runtime.md#build-from-source) for CUDA or Vulkan and the [.NET SDK](../../global.json). For CUDA, install a GPU-compatible PyTorch build, NumPy and safetensors. The runner uses `PULI_PYTHON` if set, then `~/.venv/bin/python` if present, then its own interpreter. Native Vulkan drafting needs only the Python standard library. A device that falls back to the Python worker needs the same dependencies as CUDA. Check the reported execution path before comparing results.
+1. Install the [native build prerequisites](../../docs/runtime.md#build-from-source) for CUDA or Vulkan and the [.NET SDK](../../global.json). Native CUDA and Vulkan use only the Python standard library for the benchmark runner. For the optional Python worker, install GPU-compatible PyTorch, NumPy and safetensors. The runner uses `PULI_PYTHON` if set, then `~/.venv/bin/python` if present, then its own interpreter.
 2. Use the [LoyalAI target pack](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and the [G64 v1 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8). If the files are already present, skip the download. Otherwise, with the Hugging Face CLI installed and model access configured, run the following commands in Bash or PowerShell.
 
 ```sh
@@ -34,11 +34,18 @@ python3 tools/DraftProbe/benchmark.py --summarize artifacts/my-vulkan
 python3 tools/DraftProbe/benchmark.py --compare artifacts/my-vulkan artifacts/my-cuda --out artifacts/comparison
 ```
 
-The comparison accepts distinct GPU and backend pairs from different machines. It checks checkpoint hashes, template dates, prompt order, input sizes, repetitions and device consistency. The CSV files include the single-request target-only control, acceptance counts and the full parallel sweep. A token mismatch is reported and retained. Throughput varies with drivers, power limits, clocks and other activity.
+To compare the two CUDA paths on one GPU, run the normal CUDA command first. Then run the following commands using the same build and checkpoints.
+
+```sh
+python3 tools/DraftProbe/benchmark.py --backend cuda --device 0 --cuda-worker --out artifacts/my-worker
+python3 tools/DraftProbe/benchmark.py --compare artifacts/my-cuda artifacts/my-worker --out artifacts/cuda-comparison
+```
+
+The comparison accepts distinct combinations of GPU, backend and draft path from different machines. It checks checkpoint hashes, template dates, prompt order, input sizes, repetitions and device consistency. The CSV files include the single-request target-only control, acceptance counts and the full parallel sweep. A token mismatch is reported and retained. Throughput varies with drivers, power limits, clocks and other activity.
 
 ## Single-sequence diagnostic probe
 
-Build the target backend and run from the cs_puli root. Use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the original BF16 model under `~/LLM`. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
+Build the target backend and run from the cs_puli root. For BF16 or worker tests use a Python environment with PyTorch, NumPy and safetensors. The CUDA worker was tested with PyTorch 2.14.0+cu130 on a 3090 Ti. The default assistant is the original BF16 model under `~/LLM`. For the [QAT checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64), pass its directory explicitly.
 
 ```sh
 dotnet build tools/DraftProbe -c Release
@@ -47,9 +54,9 @@ draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
 python3 tools/DraftProbe/summary.py < /tmp/draft.jsonl
 ```
 
-Use `--backend vulkan --device 0` or select another device index. The native Vulkan G64 probe only needs standard Python for the launcher and summary. Leave `PULI_DRAFT_DEVICE` unset and check for the native startup message. Use `--prompts 'Write a limerick about a tree.'` for a single comparison. Prompts must fit 512 tokens with the low-strength chat template dated 2026-12-28.
+Use `--backend vulkan --device 0` or select another device index. The native CUDA or Vulkan G64 probe only needs standard Python for the launcher and summary. Leave `PULI_DRAFT_DEVICE` unset and check for the native startup message. Use `--prompts 'Write a limerick about a tree.'` for a single comparison. Prompts must fit 512 tokens with the low-strength chat template dated 2026-12-28.
 
-The probe runs separate target-only and speculative passes with a warmup per length. Both use the normal target kernels. The speculative pass uses the same worker as the CLI. It captures layers 1, 13, 25, 37 and 49 and updates the drafter KV cache only with verified rows. Native Vulkan keeps the features, KV and selector on the target GPU and reuses its embedding and vocabulary head. CUDA shares the feature buffer directly with PyTorch. The worker uses grouped INT4 projections for QAT weights and a packed target head for both assistants. It batches candidate selection on the device. The C# verifier returns the accepted prefix plus the correction or bonus from the target.
+The probe runs separate target-only and speculative passes with a warmup per length. Both use the normal target kernels. The speculative pass uses the same drafter as the CLI. It captures layers 1, 13, 25, 37 and 49 and updates the drafter KV cache only with verified rows. Each native backend keeps the features, KV and selector on the target GPU and reuses its embedding and vocabulary head. The optional CUDA worker shares the feature buffer directly with PyTorch. The worker uses grouped INT4 projections for QAT weights and a packed target head for both assistants. It batches candidate selection on the device. The C# verifier returns the accepted prefix plus the correction or bonus from the target.
 
 Decode timing starts after the first generated token and includes the initial draft context projection, transfers, proposals and verification. The summary pools decoded tokens over elapsed time and compares every ID including control tokens and EOS. Proposed counts include unused suffixes near EOS and the output limit. This single-sequence probe bypasses scheduling and packed loop recovery. Use `./puli bench --draft PATH` for the production scheduler.
 

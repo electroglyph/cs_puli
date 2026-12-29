@@ -1,5 +1,7 @@
 # DFlash verification width at eight requests
 
+These CUDA results used the Python worker. For that configuration, set `export PULI_DRAFT_DEVICE=0` after clearing overrides for CUDA runs only. Leave it unset for native CUDA and Vulkan. Retest tuning choices with the active drafter.
+
 The experiment varies the scheduler's total budget for target rows that produce logits. Each active request uses one row for its current token. With eight active requests the 16, 24, 32, 48 and 64 row budgets leave room for 1, 2, 3, 5 and 7 proposals per request. CUDA caps the last case at six. Width changes as requests finish. A budget above 64 would add no proposals under this eight-request policy.
 
 ## Results

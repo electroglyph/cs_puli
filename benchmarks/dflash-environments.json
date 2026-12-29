@@ -2,8 +2,8 @@
   "cuda0": {
     "backend": "cuda",
     "device": 0,
-    "utc": "2026-12-29T23:30:55.598815+00:00",
-    "git": "1ef5cb840e811fa4c71d71d33398705804f91768",
+    "utc": "2026-12-29T23:50:15.936640+00:00",
+    "git": "0310423cf83b6647929830cdc9c4d06c4d8770d8",
     "os": "Linux-7.4.0-4-cachyos-x86_64-with-glibc2.44",
     "sdk": "11.0.100",
     "python": "3.14.10",
@@ -18,16 +18,9 @@
       "PULI_CUDA:BOOL=ON",
       "PULI_VULKAN:BOOL=ON"
     ],
-    "gpu": "NVIDIA GeForce RTX 3090 Ti",
-    "worker": {
-      "python": "3.12.13",
-      "torch": "2.14.0+cu130",
-      "numpy": "2.5.5",
-      "safetensors": "0.8.0"
-    },
     "driver": "620.85.02",
-    "draft_path": "worker",
-    "source_note": "Started at 1ef5cb8 with the fixed CLI benchmark date change from bcf57c3."
+    "gpu": "NVIDIA GeForce RTX 3090 Ti",
+    "draft_path": "native"
   },
   "vulkan1": {
     "backend": "vulkan",

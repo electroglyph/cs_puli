@@ -77,12 +77,22 @@ def metadata(backend, index, cuda_worker=False):
     return meta
 
 
+def draft_path(log):
+    return "native" if re.search(r"Native (CUDA|Vulkan) DFlash", log) else "worker"
+
+
+def check_path(out, meta, mode):
+    path = draft_path((out / f"{mode}.log").read_text(errors="replace"))
+    if path != meta["draft_path"]:
+        sys.exit(f"Draft path changed from {meta['draft_path']} to {path} during {mode}. Rebuild with --build.")
+
+
 def save_metadata(out, meta):
     log = (out / "suite.log").read_text(errors="replace")
     name = re.search(r"(?m)^(?:Vulkan|CUDA) \d+: (.+)$", log)
     if name:
         meta["gpu"] = name[1]
-    meta["draft_path"] = "native" if re.search(r"Native (CUDA|Vulkan) DFlash", log) else "worker"
+    meta["draft_path"] = draft_path(log)
     (out / "environment.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
 
@@ -124,6 +134,8 @@ def run(args, out):
             save_metadata(out, meta)
             if args.backend == "cuda" and (meta["draft_path"] == "worker") != args.cuda_worker:
                 sys.exit("Unexpected CUDA draft path. Rebuild the native backend and CLI with --build.")
+        else:
+            check_path(out, meta, mode)
     for kind, prompt in PROMPTS.items():
         print(f"Timing {kind} prefill", flush=True)
         with (out / f"{kind}.log").open("wb") as log:
@@ -132,6 +144,7 @@ def run(args, out):
                             "--batch", "512", "--parallel", "1", "--max", "128", "--runs", "3",
                             "--bench-date", PREFILL_DATE], input=prompt.encode(), env=env, stdout=log,
                            stderr=subprocess.STDOUT, check=True)
+        check_path(out, meta, kind)
 
 
 def read_results(out):
@@ -172,8 +185,16 @@ def summarize(inputs, out):
     paths = []
     for i, directory in enumerate(inputs):
         device, meta, workload, singles, bursts, prefill = read_results(directory)
+        path = meta["draft_path"]
+        if path not in ("native", "worker"):
+            sys.exit(f"Invalid draft path in {directory}")
+        paths.append(f"{' '.join(device)} ({path})")
+        if len(inputs) > 1 and path == "worker":
+            device = (f"{device[0]} (worker)", device[1])
+            for row in singles + bursts + prefill:
+                row["gpu"] = device[0]
         if device in devices.values():
-            sys.exit(f"Duplicate GPU and backend in {directory}")
+            sys.exit(f"Duplicate GPU, backend and draft path in {directory}")
         if reference is not None and reference != workload:
             sys.exit(f"Prompts or run order differ in {directory}")
         reference = workload
@@ -181,7 +202,6 @@ def summarize(inputs, out):
         suite.extend(singles)
         parallel.extend(bursts)
         timings.extend(prefill)
-        paths.append(f"{' '.join(device)} ({meta['draft_path']})")
     if out not in inputs:
         out.mkdir(parents=True, exist_ok=False)
         environments = [json.loads((d / "environment.json").read_text(encoding="utf-8")) for d in inputs]

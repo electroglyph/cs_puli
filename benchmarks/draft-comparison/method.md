@@ -1,5 +1,7 @@
 # Comparing the G64 assistants
 
+These CUDA results used the Python worker. For that configuration, set `export PULI_DRAFT_DEVICE=0` after clearing overrides for CUDA runs only. Leave it unset for native CUDA and Vulkan. Retest tuning choices with the active drafter.
+
 The target is the local Loyal-Puli-1.5-30B sustain pack. Both assistants use the same INT4 group size, the same target tokenizer and the same runtime. The logs identify each assistant by the SHA-256 of its weights. See [the validation script](../../tools/DraftProbe/comparison_summary.py) for the expected digests.
 
 - [v1 checkpoint](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8)

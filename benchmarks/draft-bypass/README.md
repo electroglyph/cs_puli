@@ -1,5 +1,7 @@
 # DFlash crossover under parallel load
 
+These CUDA results used the Python worker. For that configuration, set `export PULI_DRAFT_DEVICE=0` after clearing overrides for CUDA runs only. Leave it unset for native CUDA and Vulkan. Retest tuning choices with the active drafter.
+
 The engine can keep DFlash resident and stop issuing draft queries when enough requests are active. Set `EngineOptions.DraftBypassAt` in C# or pass `--draft-bypass-at N` with `--draft`. Zero leaves existing behavior intact. Choose a threshold from two through the configured slot count.
 
 At the threshold the scheduler discards queued proposals and skips further draft history and prompt lookup for all active requests. Those requests finish on the target because the assistant no longer has their complete history. Requests admitted after concurrency falls below the threshold can use DFlash immediately, even alongside older target-only requests. The target still captures hidden features, and prefix caching may still populate the assistant snapshot. The assistant remains in GPU memory.

@@ -22,10 +22,10 @@ All rates are **tokens/sec**. Each burst runs concurrent requests on one GPU. Th
 
 | GPU | Requests | Prefill | Generation, total | Generation, per request | Output including prefill |
 |---|---:|---:|---:|---:|---:|
-| RTX 3090 Ti CUDA | 1 | 1,473.3 | 172.5 | 165.8 | 143.8 |
-| RTX 3090 Ti CUDA | 2 | 1,559.1 | 230.6 | 141.2 | 186.9 |
-| RTX 3090 Ti CUDA | 4 | 1,553.8 | 348.7 | 104.4 | 260.3 |
-| RTX 3090 Ti CUDA | 8 | 1,602.1 | 462.7 | 65.9 | 317.9 |
+| RTX 3090 Ti CUDA | 1 | 1,521.0 | 194.0 | 190.9 | 159.3 |
+| RTX 3090 Ti CUDA | 2 | 1,626.4 | 275.0 | 168.0 | 213.0 |
+| RTX 3090 Ti CUDA | 4 | 1,650.0 | 429.0 | 135.7 | 306.0 |
+| RTX 3090 Ti CUDA | 8 | 1,695.8 | 585.6 | 86.6 | 377.7 |
 | RTX 3090 Ti Vulkan | 1 | 1,454.2 | 157.7 | 157.3 | 133.2 |
 | RTX 3090 Ti Vulkan | 2 | 1,593.4 | 233.5 | 146.5 | 186.7 |
 | RTX 3090 Ti Vulkan | 4 | 1,560.9 | 369.8 | 113.9 | 272.2 |
@@ -49,18 +49,18 @@ Generation in **tokens/sec**. Each cell shows **default / wide** generation rate
 
 | Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan | Radeon 8060S Vulkan |
 |---|---:|---:|---:|---:|
-| Single JSON object | 338.0 / 368.4 | 415.9 / 408.6 | 221.5 / 211.8 | 128.7 / 129.3 |
-| Records to JSON | 333.3 / 343.4 | 380.3 / 375.2 | 206.2 / 192.0 | 120.7 / 119.2 |
-| Repeated text | 437.8 / 432.4 | 476.4 / 476.8 | 257.1 / 247.1 | 150.2 / 149.0 |
-| Translation | 271.5 / 205.0 | 232.7 / 252.5 | 130.1 / 130.1 | 72.0 / 79.7 |
-| Math | 225.5 / 210.1 | 203.5 / 221.0 | 115.6 / 112.2 | 63.5 / 69.7 |
-| Factual answer | 212.3 / 186.3 | 196.5 / 242.2 | 112.9 / 123.7 | 61.2 / 76.3 |
-| Python | 177.5 / 154.4 | 170.1 / 168.1 | 98.8 / 87.9 | 52.8 / 53.3 |
-| SQL | 187.8 / 159.5 | 175.2 / 169.1 | 101.1 / 86.1 | 54.4 / 53.5 |
-| Explanation | 127.9 / 96.0 | 111.3 / 104.9 | 65.3 / 53.1 | 34.4 / 33.0 |
-| Description | 120.6 / 86.8 | 100.8 / 96.1 | 59.0 / 48.7 | 31.1 / 29.3 |
-| Story | 107.5 / 87.0 | 94.0 / 94.6 | 55.2 / 48.0 | 29.0 / 29.9 |
-| **Pooled generation** | 184.4 / 152.6 | 168.3 / 168.0 | 97.2 / 85.9 | 52.3 / 52.7 |
+| Single JSON object | 420.1 / 479.5 | 415.9 / 408.6 | 221.5 / 211.8 | 128.7 / 129.3 |
+| Records to JSON | 409.2 / 437.6 | 380.3 / 375.2 | 206.2 / 192.0 | 120.7 / 119.2 |
+| Repeated text | 536.2 / 552.4 | 476.4 / 476.8 | 257.1 / 247.1 | 150.2 / 149.0 |
+| Translation | 324.3 / 296.0 | 232.7 / 252.5 | 130.1 / 130.1 | 72.0 / 79.7 |
+| Math | 255.2 / 257.2 | 203.5 / 221.0 | 115.6 / 112.2 | 63.5 / 69.7 |
+| Factual answer | 218.1 / 281.5 | 196.5 / 242.2 | 112.9 / 123.7 | 61.2 / 76.3 |
+| Python | 210.2 / 194.1 | 170.1 / 168.1 | 98.8 / 87.9 | 52.8 / 53.3 |
+| SQL | 214.5 / 194.8 | 175.2 / 169.1 | 101.1 / 86.1 | 54.4 / 53.5 |
+| Explanation | 142.7 / 121.7 | 111.3 / 104.9 | 65.3 / 53.1 | 34.4 / 33.0 |
+| Description | 128.7 / 111.5 | 100.8 / 96.1 | 59.0 / 48.7 | 31.1 / 29.3 |
+| Story | 118.6 / 109.7 | 94.0 / 94.6 | 55.2 / 48.0 | 29.0 / 29.9 |
+| **Pooled generation** | 208.2 / 194.6 | 168.3 / 168.0 | 97.2 / 85.9 | 52.3 / 52.7 |
 
 These tests use one active request, greedy streaming and no prefix caching. Each task shows the median of three runs after warmup. The pooled rate divides all tokens after the first in each response by their total generation time, including drafting and verification. Every drafted run in the single-request suite matched the target-only output token for token. The second adaptive RTX Vulkan description run took 3.64 seconds to return its first token. The [suite CSV](benchmarks/dflash-suite-linux-x64.csv) includes this delay in pooled prefill. Generation timing starts after the first token.
 
@@ -72,8 +72,8 @@ Effective prefill in **tokens/sec** for a lighthouse story request with and with
 
 | Prompt tokens | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan | Radeon 8060S Vulkan |
 |---:|---:|---:|---:|---:|
-| 159 | 1,722.5 | 1,810.9 | 695.7 | 426.9 |
-| 2,263 | 1,841.4 | 1,841.4 | 679.4 | 455.3 |
+| 159 | 1,714.7 | 1,810.9 | 695.7 | 426.9 |
+| 2,263 | 1,926.5 | 1,841.4 | 679.4 | 455.3 |
 
 [Reproduce prefill](docs/runtime.md#reproduce-the-benchmarks) · [Run timings](benchmarks/draft-prefill-generation-linux-x64.csv) · [CLI logs](benchmarks/draft-verification-linux-x64.txt)
 
@@ -90,7 +90,7 @@ draft="$HOME/LLM/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64"
 ./puli chat 'Why does ice float?' --backend vulkan --draft "$draft" --profile stream
 ```
 
-CUDA uses a Python worker with PyTorch, NumPy and safetensors. Set `PULI_PYTHON` to select the interpreter. Supported Vulkan devices run the drafter natively. Leave `PULI_DRAFT_DEVICE` unset for automatic selection.
+CUDA and supported Vulkan devices run the G64 drafter on the target GPU without Python. Leave `PULI_DRAFT_DEVICE` unset and check for `Native CUDA DFlash-2` or `Native Vulkan DFlash-2` at startup. See the [runtime guide](docs/runtime.md#dflash-2-decoding) for fallback requirements and the [CUDA comparison](benchmarks/cuda-draft-worker/README.md) for worker timings.
 
 Use `--profile model` for model-card sampling or `--profile stream` for greedy streaming. The default chat profile buffers the answer while it checks for repetition. Puli verifies draft proposals and controls token selection in every profile.
 

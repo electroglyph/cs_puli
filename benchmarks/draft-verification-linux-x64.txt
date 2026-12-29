@@ -1,20 +1,24 @@
 DFlash checkpoint: electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64 @ 754662d2bdbd0ae561fa8602b3f3b250dbbffee8
 
 RTX 3090 Ti / cuda / long
-Cuda device 0, 2263 input tokens, loaded in 3.82s
+CUDA 0: NVIDIA GeForce RTX 3090 Ti
+Native CUDA DFlash-2 INT4 G64, matrix tile 16
+Cuda device 0, 2263 input tokens, loaded in 2.44s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.333,54.87,1228.85,0.00,21.79,28.97
-2,1,128,2.312,55.36,1228.93,0.00,20.31,29.25
-3,1,128,2.314,55.33,1230.41,0.00,20.33,29.06
-Accepted 225 of 1011 proposed tokens.
-Verified history supplied 0 proposal blocks.
+1,1,128,2.278,56.18,1170.46,0.00,19.75,24.28
+2,1,128,2.269,56.42,1174.69,0.00,19.22,24.43
+3,1,128,2.271,56.37,1177.12,0.00,19.21,24.35
+Accepted 210 of 1074 proposed tokens.
+Verified history supplied 3 proposal blocks.
 
 RTX 3090 Ti / cuda / short
-Cuda device 0, 159 input tokens, loaded in 3.81s
+CUDA 0: NVIDIA GeForce RTX 3090 Ti
+Native CUDA DFlash-2 INT4 G64, matrix tile 16
+Cuda device 0, 159 input tokens, loaded in 2.41s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,1.306,98.03,92.31,0.00,22.19,28.96
-2,1,128,1.272,100.64,92.21,0.00,19.19,25.33
-3,1,128,1.275,100.38,94.30,0.00,19.32,25.55
+1,1,128,1.184,108.09,92.65,0.00,18.34,21.84
+2,1,128,1.164,109.92,92.73,0.00,17.67,20.27
+3,1,128,1.165,109.86,93.38,0.00,17.62,20.28
 Accepted 198 of 1107 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
