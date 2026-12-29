@@ -123,7 +123,7 @@ internal sealed class Forward : IDisposable
         {
             for (int i = 0; i < rows; i++)
             {
-                if (Meta[4 * i + 1] >= (attentionTile == 16 && !rdna ? 128 : 384))
+                if (Meta[4 * i + 1] >= (attentionTile == 16 ? 128 : 384))
                 {
                     partitions = 16;
                     break;

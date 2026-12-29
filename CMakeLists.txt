@@ -83,6 +83,10 @@ if(PULI_VULKAN)
       DEPENDS "native/${SHADER}" native/ops.inc native/attention.inc native/attention8.inc native/select.inc native/quad.inc native/warp.inc VERBATIM)
     list(APPEND SHADERS "${OUT}/${OP}.spv")
   endforeach()
+  add_custom_command(OUTPUT "${OUT}/rdna21.spv"
+    COMMAND Vulkan::glslc -O --target-env=vulkan1.3 -DRDNA "${CMAKE_CURRENT_SOURCE_DIR}/native/convert.comp" -o "${OUT}/rdna21.spv"
+    DEPENDS native/convert.comp VERBATIM)
+  list(APPEND SHADERS "${OUT}/rdna21.spv")
   add_custom_command(OUTPUT "${OUT}/rdna41.spv"
     COMMAND Vulkan::glslc -O --target-env=vulkan1.3 "${CMAKE_CURRENT_SOURCE_DIR}/native/rotate_rdna.comp" -o "${OUT}/rdna41.spv"
     DEPENDS native/rotate_rdna.comp VERBATIM)
