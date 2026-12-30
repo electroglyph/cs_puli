@@ -19,7 +19,8 @@ jobs:
             cuda: '["nvcc", "cudart-dev"]'
           - os: windows-2022
             rid: win-x64
-            cuda: '["nvcc", "cudart", "visual_studio_integration"]'
+            # CUDA 13.1 splits compiler headers, NVVM and CCCL into separate components.
+            cuda: '["nvcc", "crt", "nvvm", "thrust", "cudart", "visual_studio_integration"]'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
