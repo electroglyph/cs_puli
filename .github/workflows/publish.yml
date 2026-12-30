@@ -1,0 +1,143 @@
+name: publish
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            cuda: '["nvcc", "cudart-dev"]'
+          - os: windows-2022
+            rid: win-x64
+            cuda: '["nvcc", "cudart", "visual_studio_integration"]'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d
+        with:
+          cuda: '13.1.0'
+          method: network
+          sub-packages: ${{ matrix.cuda }}
+      - name: Install Vulkan SDK and build Linux CLI
+        if: runner.os == 'Linux'
+        run: |
+          curl -fLsS --retry 3 https://vulkan.lunarg.com/sdk/download/1.4.370.0/linux/vulkansdk-linux-x86_64-1.4.370.0.tar.xz -o sdk.tar.xz
+          echo "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4  sdk.tar.xz" | sha256sum -c -
+          tar -xf sdk.tar.xz
+          export VULKAN_SDK="$PWD/1.4.370.0/x86_64"
+          export PATH="$VULKAN_SDK/bin:$PATH"
+          ./build.sh
+          artifacts/puli/Puli.Cli --help
+          tar -C artifacts/puli -czf puli-linux-x64.tar.gz .
+      - name: Install Vulkan SDK and build Windows CLI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          curl.exe -fLsS --retry 3 https://vulkan.lunarg.com/sdk/download/1.4.370.0/windows/vulkansdk-windows-X64-1.4.370.0.exe -o sdk.exe
+          if ((Get-FileHash sdk.exe).Hash -ne '05B984F7279C82B5E4CEE9DB326ADE1F759230FA07A37F5F1F486F158F3A4102') { throw 'Vulkan SDK checksum mismatch' }
+          $env:VULKAN_SDK = 'C:\VulkanSDK\1.4.370.0'
+          $install = Start-Process ./sdk.exe -Wait -PassThru -ArgumentList "--root $env:VULKAN_SDK --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core"
+          if ($install.ExitCode) { throw "Vulkan SDK installer failed ($($install.ExitCode))" }
+          ./build.ps1
+          ./artifacts/puli/Puli.Cli.exe --help
+          if ($LASTEXITCODE) { throw 'CLI startup failed' }
+          Compress-Archive artifacts/puli/* puli-win-x64.zip
+      - name: Check and stage runtime files
+        shell: pwsh
+        run: ./tools/package/stage.ps1 ${{ matrix.rid }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/runtimes/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: puli-${{ matrix.rid }}
+          path: puli-${{ matrix.rid }}.*
+          if-no-files-found: error
+
+  pack:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: artifacts/runtimes
+          merge-multiple: true
+      - run: |
+          dotnet restore src/Puli --locked-mode
+          dotnet pack src/Puli -c Release --no-restore -o artifacts/packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
+
+  test:
+    needs: pack
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: windows-2022
+            rid: win-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-${{ matrix.rid }}
+          path: artifacts/runtimes
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget
+          path: artifacts/packages
+      - name: Test installed package and compare runtime assets
+        shell: pwsh
+        run: ./tools/package/test.ps1 ${{ matrix.rid }}
+
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.repository == 'electroglyph/cs_puli'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget
+          path: packages
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: electroglyph
+      - name: Publish tested package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push packages/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
