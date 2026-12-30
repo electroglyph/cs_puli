@@ -16,11 +16,8 @@ jobs:
         include:
           - os: ubuntu-24.04
             rid: linux-x64
-            cuda: '["nvcc", "cudart-dev"]'
           - os: windows-2022
             rid: win-x64
-            # CUDA 13.1 splits compiler headers, NVVM and CCCL into separate components.
-            cuda: '["nvcc", "crt", "nvvm", "thrust", "cudart", "visual_studio_integration"]'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -28,23 +25,23 @@ jobs:
         with:
           global-json-file: global.json
       - uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d
+        if: runner.os == 'Windows'
         with:
           cuda: '13.1.0'
           method: network
-          sub-packages: ${{ matrix.cuda }}
+          sub-packages: '["nvcc", "crt", "nvvm", "thrust", "cudart", "visual_studio_integration"]'
       - name: Install Vulkan SDK and build Linux CLI
         if: runner.os == 'Linux'
         run: |
-          # Ubuntu supplies the linkable loader. Use LunarG's headers and shader compiler.
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libvulkan-dev
+          sudo apt-get install -y --no-install-recommends libvulkan-dev python3-pyelftools
           curl -fLsS --retry 3 https://vulkan.lunarg.com/sdk/download/1.4.370.0/linux/vulkansdk-linux-x86_64-1.4.370.0.tar.xz -o sdk.tar.xz
           echo "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4  sdk.tar.xz" | sha256sum -c -
           tar -xf sdk.tar.xz
           export VULKAN_SDK="$PWD/1.4.370.0/x86_64"
           export PATH="$VULKAN_SDK/bin:$PATH"
-          ./build.sh -DVulkan_INCLUDE_DIR="$VULKAN_SDK/include" \
-            -DVulkan_GLSLC_EXECUTABLE="$VULKAN_SDK/bin/glslc"
+          ./build.sh --portable
+          /usr/bin/python3 tools/package/check-linux.py artifacts/puli
           artifacts/puli/Puli.Cli --help
           tar -C artifacts/puli -czf puli-linux-x64.tar.gz .
       - name: Install Vulkan SDK and build Windows CLI
@@ -57,6 +54,7 @@ jobs:
           $install = Start-Process ./sdk.exe -Wait -PassThru -ArgumentList "--root $env:VULKAN_SDK --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core"
           if ($install.ExitCode) { throw "Vulkan SDK installer failed ($($install.ExitCode))" }
           ./build.ps1
+          ./tools/package/check-windows.ps1
           ./artifacts/puli/Puli.Cli.exe --help
           if ($LASTEXITCODE) { throw 'CLI startup failed' }
           Compress-Archive artifacts/puli/* puli-win-x64.zip

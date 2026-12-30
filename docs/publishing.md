@@ -16,6 +16,10 @@ Use **Run workflow** to build and test without publishing. Download `nuget`, `pu
 
 ## Local checks
 
+For the Linux x64 release build, set `VULKAN_SDK` to the SDK's `x86_64` directory and run `./build.sh --portable` with Docker available. The host compiles shaders and publishes the .NET CLI. Rocky Linux 8 builds the two native libraries against glibc 2.28. Run `python3 tools/package/check-linux.py artifacts/puli` with pyelftools installed to check the engines and tokenizer. The ordinary `./build.sh` uses the host toolchain and glibc.
+
+On Windows, `./build.ps1` links the MSVC runtime statically. Run `./tools/package/check-windows.ps1` to verify the DLL imports before packaging.
+
 Run the [normal build](runtime.md#build-from-source) with both backends enabled. From the repository root in PowerShell 7.3 or newer, use the RID for the current machine.
 
 ```powershell

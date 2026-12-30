@@ -1,6 +1,7 @@
 # cs_puli
 
 Run Loyal-Puli-1.5-30B in a .NET 11 application on Windows x64 or Linux x64.
+Linux builds target glibc 2.28 or newer. The Windows engines and tokenizer link the MSVC runtime statically.
 The package includes both native engines, Vulkan shaders and the optional DFlash Python worker.
 You need a compatible GPU driver and the [model files](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B).
 Vulkan also requires the system Vulkan loader. No compiler or GPU SDK is needed for inference.

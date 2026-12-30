@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PackageId>cs_puli</PackageId>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.1.1</VersionPrefix>
     <Authors>electroglyph</Authors>
     <Description>Run Loyal-Puli-1.5-30B from C# with prebuilt CUDA and Vulkan engines for Windows and Linux x64.</Description>
     <RepositoryUrl>https://github.com/electroglyph/cs_puli</RepositoryUrl>
@@ -15,7 +15,7 @@
     <None Include="../../artifacts/runtimes/**/*" Pack="true" PackagePath="runtimes/" />
     <None Update="dflash.py" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Checkpoint.sha256" />
-    <PackageReference Include="gigatoken_cs" Version="0.14.1" />
+    <PackageReference Include="gigatoken_cs" Version="0.14.2" />
     <InternalsVisibleTo Include="Puli.Tests" />
     <InternalsVisibleTo Include="DraftProbe" />
   </ItemGroup>
