@@ -2,6 +2,12 @@
 
 Puli runs Loyal-Puli-1.5-30B on CUDA and Vulkan. The C# engine uses gigatoken_cs for tokenization and continuously batches requests on a single GPU.
 
+## Packages
+
+The [publish workflow](.github/workflows/publish.yml) builds one [`cs_puli` NuGet package](docs/nuget.md) for Linux and Windows x64. Each [workflow run](https://github.com/electroglyph/cs_puli/actions/workflows/publish.yml) also produces self-contained CLI archives named `puli-linux-x64` and `puli-win-x64`. Extract the archive and keep all files together. Supply the model directory with `--model`. GPU drivers and model weights are separate.
+
+See [publishing](docs/publishing.md) for the release procedure and package checks.
+
 ## DFlash throughput
 
 All rates are **tokens/sec** with the [G64 v1 drafter](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8) running natively on the target GPU. Runs use greedy decoding, adaptive proposal widths and linear verification.

@@ -31,7 +31,7 @@ internal sealed class DraftWorker : IDisposable
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             ArgumentList = {
-                "-B", Path.Combine(AppContext.BaseDirectory, "dflash.py"), Path.GetFullPath(options.ModelPath),
+                "-B", Path.Combine(RuntimeAssets.Directory, "dflash.py"), Path.GetFullPath(options.ModelPath),
                 draft, (options.Slots + (options.PrefixCache ? 1 : 0)).ToString(), options.BatchTokens.ToString(),
                 ipc ? options.DeviceIndex.ToString() : Environment.GetEnvironmentVariable("PULI_DRAFT_DEVICE") ?? "auto",
                 ipc ? "1" : "0", Math.Min(options.ProposalLimit, options.HeadRows - 1).ToString()

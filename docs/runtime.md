@@ -71,7 +71,16 @@ Use .NET SDK 11.0.100 or a compatible patch, CMake 3.24+, and a C++17 compiler. 
 
 CMake caches options under `artifacts/build`. Set both flags explicitly when changing backends. The default CUDA architecture is 80. To redistribute a single backend from a previously mixed build, use a fresh build directory and clean staging and publish directories.
 
-On Windows x64 use a Visual Studio C++ toolchain and run `./build.ps1` from PowerShell. Optional switches are `-VulkanOnly`, `-CudaOnly` and `-CudaArchitecture 86`. Windows builds have not been exercised here.
+On Windows x64 run `./build.ps1` from PowerShell. The script uses a Visual Studio x64 generator. Visual Studio Build Tools with the C++ workload and Windows SDK are sufficient. It looks for CMake on PATH, then checks Visual Studio's bundled CMake via `vswhere`. Install CUDA with Visual Studio integration for CUDA builds and set `VULKAN_SDK` to the SDK root containing `Bin/glslc.exe`, `Include` and `Lib` for Vulkan builds. Optional switches are `-VulkanOnly`, `-CudaOnly` and `-CudaArchitecture 86`.
+
+To test projection, attention and selection without model weights, use the device indices from `nvidia-smi -L` and `vulkaninfo --summary` respectively. These examples use the indices on the Windows test machine.
+
+```powershell
+$tests = 'tests/Puli.Tests/bin/Release/net11.0/Puli.Tests.dll'
+dotnet $tests --kernels cuda 0    # RTX 3090 Ti
+dotnet $tests --kernels vulkan 0  # Arc A770
+dotnet $tests --kernels vulkan 2  # RTX 3090 Ti
+```
 
 The current command format and device queries require ABI 8. Deploy the managed assembly and native libraries together. The scripts build native libraries and shaders first, restore managed packages, run CPU checks and publish the self-contained CLI. Copy the complete `artifacts/puli` directory together. Run `Puli.Cli` or `Puli.Cli.exe` inside it. The target still needs compatible GPU drivers and the selected backend's shared libraries, including the Vulkan loader when using Vulkan. The portable shaders require Vulkan 1.1, a compute queue and at least a 715 MB storage buffer range. The fast path uses Vulkan 1.3, FP16 and subgroup size control. Cooperative matrices are optional. Linux testing used CUDA 13.5 and Vulkan 1.4 drivers.
 

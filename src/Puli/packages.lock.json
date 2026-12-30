@@ -4,9 +4,9 @@
     "net11.0": {
       "gigatoken_cs": {
         "type": "Direct",
-        "requested": "[0.14.1, )",
-        "resolved": "0.14.1",
-        "contentHash": "7+Hi7K9eCWuuGUM7hodn+DI9BmscYS1VqwGQ9GyMXY37Qi2z3Sc9P5L42hP3bvU49bqVaNCWskQ7fwrhc1NEng==",
+        "requested": "[0.14.2, )",
+        "resolved": "0.14.2",
+        "contentHash": "EEdJcEGrkxY+l5TF2Z4SO9PPkKxtT9sb4lLoahlWN7tQftAvs+sApP0wu4bzo0DFMlXi1KeZPzsm3I+wQJcQbg==",
         "dependencies": {
           "Microsoft.SourceLink.GitHub": "10.0.402"
         }

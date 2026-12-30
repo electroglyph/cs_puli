@@ -179,6 +179,11 @@ Check(strongMatch.Propose(proposals, minimumMatch: 8) == 15 &&
     proposals.SequenceEqual(Enumerable.Range(0, 15).Select(i => i % 8 + 1)), "Full DFlash lookup block");
 Console.WriteLine("CPU tests passed");
 if (args.Length == 0) return;
+if (args is ["--kernels", var gpuBackend, var deviceIndex])
+{
+    KernelChecks.Run(new EngineOptions("", Enum.Parse<Backend>(gpuBackend, true), int.Parse(deviceIndex), 8, 128, 4096));
+    return;
+}
 string path = args[0];
 using var chat = new Chat(path);
 using var fixtures = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "reference.json")));

@@ -128,7 +128,9 @@ template <bool Fused> __global__ void rms(const uint *W, float *X, const uint *M
 __device__ __forceinline__ uint recode(uint q) {
     return (~q & 0x55555555u) | (~(q | (q << 1)) & 0xaaaaaaaau);
 }
-__device__ __forceinline__ half2 pairBits(uint v) { return cuda::std::bit_cast<half2>(v); }
+__device__ __forceinline__ half2 pairBits(uint v) {
+    return __halves2half2(__ushort_as_half(v & 0xffffu), __ushort_as_half(v >> 16));
+}
 __device__ __forceinline__ half2 tritPair(uint q, int i) {
     return pairBits((q << (14 - i * 2)) & 0xc000c000u);
 }
@@ -143,7 +145,8 @@ __device__ __forceinline__ float factor(const uint *W, uint word, int lane) {
 }
 __global__ void packFactors(uint *W) {
     int i = blockIdx.x * 256 + threadIdx.x;
-    W[i - factorCount] = cuda::std::bit_cast<uint>(__float2half2_rn(__uint_as_float(W[256 + i]) * 0.5f));
+    uint bits = __half_as_ushort(__float2half_rn(__uint_as_float(W[256 + i]) * 0.5f));
+    W[i - factorCount] = bits | (bits << 16);
 }
 __device__ __forceinline__ half2 packedFactor(const uint *W, uint word, int lane) {
     return pairBits((W - factorCount)[factorIndex(word, lane)]);
