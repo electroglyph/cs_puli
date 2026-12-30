@@ -3,11 +3,11 @@ DFlash checkpoint: electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64 @ 754662
 RTX 3090 Ti / cuda / long
 CUDA 0: NVIDIA GeForce RTX 3090 Ti
 Native CUDA DFlash-2 INT4 G64, matrix tile 16
-Cuda device 0, 2263 input tokens, loaded in 2.44s
+Cuda device 0, 2263 input tokens, loaded in 2.42s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.278,56.18,1170.46,0.00,19.75,24.28
-2,1,128,2.269,56.42,1174.69,0.00,19.22,24.43
-3,1,128,2.271,56.37,1177.12,0.00,19.21,24.35
+1,1,128,2.284,56.03,1177.11,0.00,19.77,24.30
+2,1,128,2.270,56.39,1176.75,0.00,19.20,24.29
+3,1,128,2.272,56.35,1178.36,0.00,19.14,24.01
 Accepted 210 of 1074 proposed tokens.
 Verified history supplied 3 proposal blocks.
 
@@ -16,9 +16,9 @@ CUDA 0: NVIDIA GeForce RTX 3090 Ti
 Native CUDA DFlash-2 INT4 G64, matrix tile 16
 Cuda device 0, 159 input tokens, loaded in 2.41s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,1.184,108.09,92.65,0.00,18.34,21.84
-2,1,128,1.164,109.92,92.73,0.00,17.67,20.27
-3,1,128,1.165,109.86,93.38,0.00,17.62,20.28
+1,1,128,1.185,108.04,92.42,0.00,18.29,21.90
+2,1,128,1.164,109.95,92.63,0.00,17.64,20.25
+3,1,128,1.165,109.84,93.70,0.00,17.63,20.29
 Accepted 198 of 1107 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -27,11 +27,11 @@ Vulkan 1: NVIDIA GeForce RTX 3090 Ti
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 1, 2263 input tokens, loaded in 2.66s
+Vulkan device 1, 2263 input tokens, loaded in 2.63s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.550,50.19,1233.19,0.00,26.18,27.77
-2,1,128,2.490,51.41,1228.98,0.00,24.43,25.26
-3,1,128,2.460,52.03,1199.91,0.00,24.20,25.09
+1,1,128,2.482,51.57,1198.73,0.00,25.22,25.77
+2,1,128,2.493,51.35,1239.96,0.00,24.15,25.77
+3,1,128,2.459,52.04,1203.17,0.00,24.24,25.10
 Accepted 219 of 1164 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -40,11 +40,11 @@ Vulkan 1: NVIDIA GeForce RTX 3090 Ti
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 1, 159 input tokens, loaded in 2.63s
+Vulkan device 1, 159 input tokens, loaded in 2.61s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,1.396,91.66,87.80,0.00,23.18,29.16
-2,1,128,1.424,89.88,86.99,0.00,24.01,24.61
-3,1,128,1.392,91.94,89.15,0.00,22.23,23.31
+1,1,128,1.401,91.34,87.71,0.00,23.66,24.32
+2,1,128,1.405,91.12,87.93,0.00,23.41,25.40
+3,1,128,1.374,93.17,88.65,0.00,21.80,23.34
 Accepted 201 of 1248 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -53,11 +53,11 @@ Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
 FP16 subgroups on, matrix tile 8
 Register matrix path 19
 Native Vulkan DFlash-2 INT4 G64, matrix tile 8
-Vulkan device 0, 2263 input tokens, loaded in 3.05s
+Vulkan device 0, 2263 input tokens, loaded in 2.93s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,5.608,22.82,3339.65,0.00,43.00,58.43
-2,1,128,5.580,22.94,3330.75,0.00,42.36,57.18
-3,1,128,5.578,22.95,3327.43,0.00,42.31,57.32
+1,1,128,5.584,22.92,3314.21,0.00,43.01,57.72
+2,1,128,5.610,22.81,3339.32,0.00,43.85,57.65
+3,1,128,5.596,22.88,3343.49,0.00,42.19,57.04
 Accepted 222 of 1143 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -66,11 +66,11 @@ Vulkan 0: Intel(R) Arc(tm) A770 Graphics (DG2)
 FP16 subgroups on, matrix tile 8
 Register matrix path 19
 Native Vulkan DFlash-2 INT4 G64, matrix tile 8
-Vulkan device 0, 159 input tokens, loaded in 2.89s
+Vulkan device 0, 159 input tokens, loaded in 2.98s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,2.532,50.55,230.26,0.00,38.57,44.95
-2,1,128,2.531,50.58,228.54,0.00,38.68,45.53
-3,1,128,2.531,50.58,227.25,0.00,38.67,45.66
+1,1,128,2.554,50.11,228.03,0.01,39.04,45.51
+2,1,128,2.528,50.64,228.24,0.00,38.74,45.12
+3,1,128,2.529,50.62,227.61,0.00,38.70,44.75
 Accepted 201 of 1248 proposed tokens.
 Verified history supplied 0 proposal blocks.
 

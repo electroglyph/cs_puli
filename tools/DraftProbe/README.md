@@ -25,7 +25,7 @@ Omit `--build` to reuse an up-to-date native build and published CLI. The runner
 
 ### Read and share results
 
-Open `README.md` in the output directory. Check the exact-match counts and the backend, GPU, driver, checkpoint hashes, commit and execution path in `environment.json`. Driver detection is best effort. Inspect `suite.log` and `parallel.log` for kernel fallbacks. The two CLI logs retain the raw time-to-first-token measurements. Timing excludes model loading and tokenization. Use the end-to-end output column to compare concurrent workloads, since generation can overlap prefill.
+Open `README.md` in the output directory. The first table combines median prefill at both prompt lengths, pooled adaptive generation across the single-request suite and aggregate generation with eight concurrent requests. Compare concurrency levels within the parallel table because the single-request suite uses a different prompt mix. Check the exact-match counts and the backend, GPU, driver, checkpoint hashes, commit and execution path in `environment.json`. Driver detection is best effort. Inspect `suite.log` and `parallel.log` for kernel fallbacks. The two CLI logs retain the raw time-to-first-token measurements. Timing excludes model loading and tokenization. Use the end-to-end output column to compare concurrent workloads, since generation can overlap prefill.
 
 Copy the entire output directory to share a run. No model files, GPU, .NET SDK or build tools are needed to regenerate the tables from those directories. The Python commands below use the same validators and table renderer as the shared report.
 
@@ -104,7 +104,7 @@ python3 tools/DraftProbe/parallel_summary.py "$out/dflash-parallel-$tag.jsonl"
 
 Each pass processes the same eight tasks in order (copy, Python, SQL, math, explanation, description, story and extraction). These tasks reach the 96-token budget. At concurrency 16 the burst includes two copies of each task. Requests share one engine and enter the queue together. The next burst starts when the last request finishes. The engine uses greedy decoding, a 128-row batch budget and eight slots through concurrency eight, then sixteen slots for the largest burst. The drafter uses its default width subject to the scheduler's shared verification budget. Prompt lookup and prefix caching are disabled.
 
-At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. Check the device log for any fallback to narrower tiles.
+At 16 simultaneous requests the scheduler allocates one verification row per request, leaving no room for proposals. The measured bursts at that level had zero proposals on every backend. The offline validator checks that every burst through eight requests used DFlash and that the 16-request control had no proposals. Check the device log for any fallback to narrower tiles.
 
 The probe warms each concurrency level on a separate untimed burst. It runs three measured passes and reports the median of the pass rates. Each request records its first token and completion times in seconds from the start of its burst. Tokenization and loading are outside the timer.
 
@@ -117,7 +117,7 @@ The probe warms each concurrency level on a separate untimed burst. It runs thre
 
 For a standalone comparison, use `--compare` above. Only follow this section to publish results in the root README.
 
-Use the [lighthouse CLI benchmarks](../../docs/runtime.md#reproduce-the-benchmarks) for the prefill table. Save both JSONL files under `benchmarks/` and the CLI output in [draft-verification-linux-x64.txt](../../benchmarks/draft-verification-linux-x64.txt), following the existing GPU, backend and prompt labels. For a new GPU, add its filename suffix, name and backend to `DEVICES` in [report.py](report.py).
+Use the [lighthouse CLI benchmarks](../../docs/runtime.md#reproduce-the-benchmarks) for the prefill columns in the throughput table. Save both JSONL files under `benchmarks/` and the CLI output in [draft-verification-linux-x64.txt](../../benchmarks/draft-verification-linux-x64.txt), following the existing GPU, backend and prompt labels. For a new GPU, add its filename suffix, name and backend to `DEVICES` in [report.py](report.py).
 
 Run `python3 tools/DraftProbe/report.py --write` to rebuild all three CSVs and the matching README tables from those logs. Run `python3 tools/DraftProbe/report.py` to check them without changing files. Review the `exact` counts in the CSVs before publishing. Save the run metadata in [dflash-environments.json](../../benchmarks/dflash-environments.json) under the same tag. Run `python3 tools/DraftProbe/test_benchmark.py` to check offline comparisons and rejection of mixed checkpoints and incomplete logs.
 

@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +49,22 @@ class BenchmarkTests(unittest.TestCase):
         self.assertNotIn("| replace |", doc)
         self.assertEqual(len((out / "parallel.csv").read_text().splitlines()), 11)
 
+    def test_summary_uses_adaptive_suite_and_total_generation(self):
+        directory = self.runs["cuda0"]
+        device, _, _, suite, bursts, timings = benchmark.read_results(directory)
+        for row in suite:
+            if row["task"] == "Pooled" and row["mode"] == "default":
+                row["generation_tok_s"] = "123.4"
+        for row in bursts:
+            if row["parallel"] == "8":
+                row["generation_tok_s"] = "567.8"
+        for row in timings:
+            row["prefill_tokens_per_s"] = str(row["prompt_tokens"] + int(row["run"]))
+        template = "".join(f"\n## {heading}\n\n| replace |\n\n" for heading in
+                           ("DFlash throughput", "Parallel DFlash requests", "Single-request DFlash generation by prompt"))
+        doc = report.render(template, {0: device}, suite, bursts, timings)
+        self.assertIn("| 161.0 | 2,265.0 | 123.4 | 567.8 |", doc)
+
     def test_compare_native_and_worker_on_one_device(self):
         native = self.runs["cuda0"]
         worker = self.root / "worker"
@@ -77,6 +95,17 @@ class BenchmarkTests(unittest.TestCase):
         path.write_text(path.read_text().replace(benchmark.WEIGHTS, "other", 1))
         with self.assertRaisesRegex(SystemExit, "checkpoint"):
             benchmark.read_results(self.runs["cuda0"])
+
+    def test_reject_parallel_burst_without_drafting(self):
+        path = self.runs["cuda0"] / "dflash-parallel-cuda0.jsonl"
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        burst = next(row for row in rows if row["parallel"] == 8)
+        burst.update(accepted=0, proposed=0)
+        path.write_text("\n".join(map(json.dumps, rows)))
+        result = subprocess.run([sys.executable, report.HERE / "parallel_summary.py", path],
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unexpected DFlash activity at 8 requests", result.stderr)
 
     def test_incomplete_prefill(self):
         log = self.runs["cuda0"] / "long.log"

@@ -2,8 +2,8 @@
   "cuda0": {
     "backend": "cuda",
     "device": 0,
-    "utc": "2026-12-29T23:50:15.936640+00:00",
-    "git": "0310423cf83b6647929830cdc9c4d06c4d8770d8",
+    "utc": "2026-12-29T23:57:10.613376+00:00",
+    "git": "a2035f1d01332688fce25319835d9bf91e699611",
     "os": "Linux-7.4.0-4-cachyos-x86_64-with-glibc2.44",
     "sdk": "11.0.100",
     "python": "3.14.10",
@@ -25,8 +25,8 @@
   "vulkan1": {
     "backend": "vulkan",
     "device": 1,
-    "utc": "2026-12-29T23:32:48.156736+00:00",
-    "git": "bcf57c39b61a556f6dc37b5f25bec73a5b62a924",
+    "utc": "2026-12-30T00:00:07.129704+00:00",
+    "git": "a2035f1d01332688fce25319835d9bf91e699611",
     "os": "Linux-7.4.0-4-cachyos-x86_64-with-glibc2.44",
     "sdk": "11.0.100",
     "python": "3.14.10",
@@ -37,7 +37,8 @@
     "suite_date": "2026-12-28",
     "prefill_date": "2026-12-29",
     "cmake": [
-      "PULI_CUDA:BOOL=OFF",
+      "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=86",
+      "PULI_CUDA:BOOL=ON",
       "PULI_VULKAN:BOOL=ON"
     ],
     "driver": "620.85.02",
@@ -47,8 +48,8 @@
   "vulkan0": {
     "backend": "vulkan",
     "device": 0,
-    "utc": "2026-12-29T23:30:55.370703+00:00",
-    "git": "1ef5cb840e811fa4c71d71d33398705804f91768",
+    "utc": "2026-12-29T23:57:05.715620+00:00",
+    "git": "a2035f1d01332688fce25319835d9bf91e699611",
     "os": "Linux-7.4.0-4-cachyos-x86_64-with-glibc2.44",
     "sdk": "11.0.100",
     "python": "3.14.10",
@@ -65,7 +66,6 @@
     ],
     "driver": "Mesa 26.3.3-arch3.1",
     "gpu": "Intel(R) Arc(tm) A770 Graphics (DG2)",
-    "draft_path": "native",
-    "source_note": "Started at 1ef5cb8 with the fixed CLI benchmark date change from bcf57c3."
+    "draft_path": "native"
   }
 }

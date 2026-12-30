@@ -1,19 +1,19 @@
 # CUDA DFlash on the RTX 3090 Ti
 
-The same Linux machine ran the pinned G64 v1 checkpoint with greedy decoding, prompt lookup off and prefix reuse off. The worker control used PyTorch 2.14.0+cu130 and CUDA IPC. The native run used commit `0310423` with the Python interpreter disabled for inference. Both ran on device 0. [Environment and checkpoint hashes](../dflash-environments.json)
+The same Linux machine ran the pinned G64 v1 checkpoint with greedy decoding, prompt lookup off and prefix reuse off. The worker control used PyTorch 2.14.0+cu130 and CUDA IPC. The native run used commit `a2035f1` with the Python interpreter disabled for inference. Both ran on device 0. [Environment and checkpoint hashes](../dflash-environments.json)
 
 The single-request suite pools generation across eleven tasks and three passes. Parallel figures are aggregate tokens/sec across simultaneous requests, using the median of three passes over eight mixed prompts. End-to-end figures include prefill and the slowest completion. At sixteen requests the verification budget leaves no room for proposals, so that case measures target execution.
 
 | Workload | Worker tok/s | Native tok/s | Change |
 |---|---:|---:|---:|
-| Target only, control | 85.4 | 85.5 | +0.1% |
+| Target only, control | 85.4 | 85.6 | +0.2% |
 | Single, adaptive | 184.7 | 208.2 | +12.7% |
-| Single, width 15 | 152.7 | 194.6 | +27.4% |
+| Single, width 15 | 152.7 | 194.3 | +27.2% |
 | 2 requests, generation | 236.2 | 275.0 | +16.4% |
-| 2 requests, end to end | 187.8 | 213.0 | +13.4% |
-| 4 requests, generation | 360.4 | 429.0 | +19.0% |
-| 4 requests, end to end | 263.6 | 306.0 | +16.1% |
-| 8 requests, generation | 473.7 | 585.6 | +23.6% |
+| 2 requests, end to end | 187.8 | 212.9 | +13.4% |
+| 4 requests, generation | 360.4 | 432.7 | +20.1% |
+| 4 requests, end to end | 263.6 | 306.4 | +16.2% |
+| 8 requests, generation | 473.7 | 585.4 | +23.6% |
 | 8 requests, end to end | 324.1 | 377.7 | +16.5% |
 
 The worker baseline was collected during development before the final native-only projection tuning. The target and worker use the same kernels in both builds. The drafter can rank candidates differently after rounding, so compare final target IDs as well as proposal counts.
@@ -27,7 +27,7 @@ python3 tools/DraftProbe/parallel_summary.py benchmarks/{cuda-draft-worker/,}dfl
 
 ## When does drafting beat the target alone?
 
-This separate test uses a 512-row batch, a 16-row verification budget and 96 output tokens per request. Each concurrency level runs three bursts with rotating prompts. Throughput includes prefill and divides total output by total burst time. The [raw timings and token checks](summary.csv) compare each request against both a single-request reference and the same burst without DFlash.
+This separate test used the same native kernels with a 512-row batch, a 16-row verification budget and 96 output tokens per request. Each concurrency level runs three bursts with rotating prompts. Throughput includes prefill and divides total output by total burst time. The [raw timings and token checks](summary.csv) compare each request against both a single-request reference and the same burst without DFlash.
 
 | Requests | Target only tok/s | Native DFlash tok/s | Change |
 |---:|---:|---:|---:|

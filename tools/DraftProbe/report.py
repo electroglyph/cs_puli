@@ -88,8 +88,7 @@ def table(document, heading, header, rows):
     start = document.index("\n| ", document.index("\n## " + heading + "\n")) + 1
     end = document.index("\n\n", start)
     alignment = ["---:"] * len(header)
-    if header[0] != "Prompt tokens":
-        alignment[0] = "---"
+    alignment[0] = "---"
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join(alignment) + "|"]
     lines.extend("| " + " | ".join(row) + " |" for row in rows)
     return document[:start] + "\n".join(lines) + document[end:]
@@ -111,15 +110,19 @@ def render(doc, devices, suite, parallel, timings):
                  for gpu, backend in labels]
         tasks.append([name, *pairs])
     doc = table(doc, "Single-request DFlash generation by prompt", ["Prompt", *labels.values()], tasks)
-    inputs = []
-    for length in (159, 2263):
-        cells = [f"{length:,}"]
-        for gpu, backend in devices.values():
-            value = median(float(r["prefill_tokens_per_s"]) for r in timings
-                           if (r["gpu"], r["backend"], r["prompt_tokens"]) == (gpu, backend, length))
-            cells.append(f"{value:,.1f}")
-        inputs.append(cells)
-    doc = table(doc, "DFlash prefill", ["Prompt tokens", *labels.values()], inputs)
+    summary = []
+    for gpu, backend in devices.values():
+        key = gpu, backend.lower()
+        burst = next(r for r in parallel if (r["gpu"], r["backend"].lower()) == key and r["parallel"] == "8")
+        prefill_rates = [median(float(r["prefill_tokens_per_s"]) for r in timings
+                                if (r["gpu"], r["backend"], r["prompt_tokens"]) == (gpu, backend, length))
+                         for length in (159, 2263)]
+        values = [*prefill_rates, float(rates[gpu, backend.lower(), "Pooled", "default"]),
+                  float(burst["generation_tok_s"])]
+        summary.append([labels[key], *(f"{value:,.1f}" for value in values)])
+    doc = table(doc, "DFlash throughput",
+                ["GPU", "Prefill, 159 tokens", "Prefill, 2,263 tokens",
+                 "Generation, 1 request", "Generation, 8 requests total"], summary)
     return doc
 
 

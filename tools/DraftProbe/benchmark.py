@@ -216,12 +216,14 @@ def summarize(inputs, out):
            f"G64 v1, greedy decoding, linear verification. Rates are in tokens/sec. "
            f"Exact matches against target-only generation were {matches(pooled, 'runs')} for single requests "
            f"and {matches(parallel, 'requests')} for the parallel sweep.\n\n"
+           "## DFlash throughput\n\n| replace |\n\n"
+           "Single-request generation pools the adaptive suite. The eight-request rate uses the parallel mix. "
+           f"[Prefill timings](prefill.csv){environment_link}\n\n"
            "## Parallel DFlash requests\n\n| replace |\n\n"
            "The full sweep including 16 requests is in [parallel.csv](parallel.csv). "
            "Generation can overlap prefill. Use output including prefill for complete bursts.\n\n"
            "## Single-request DFlash generation by prompt\n\n| replace |\n\n"
-           "Each pair shows adaptive / wide. [All modes including target only](suite.csv)\n\n"
-           f"## DFlash prefill\n\n| replace |\n\n[Run timings](prefill.csv){environment_link}\n")
+           "Each pair shows adaptive / wide. [All modes including target only](suite.csv)\n")
     result = report.render(doc, devices, suite, parallel, timings)
     (out / "README.md").write_text(result, encoding="utf-8")
     print(result)

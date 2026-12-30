@@ -54,6 +54,8 @@ for path in map(Path, sys.argv[1:]):
         for b in rows:
             check(len(b["results"]) == parallel and 0 <= b["accepted"] <= b["proposed"],
                   f"{path}: invalid burst")
+            check((b["proposed"] > 0) == (parallel < 16),
+                  f"{path}: unexpected DFlash activity at {parallel} requests, run {b['run']}, offset {b['offset']}")
             for i, r in enumerate(b["results"]):
                 ref = refs[names[(b["offset"] + i) % len(names)]]
                 check(r["Name"] == ref["name"] and r["Input"] == ref["input"] and 0 < r["First"] < r["End"],
