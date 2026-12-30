@@ -9,7 +9,7 @@ In the `electroglyph` account on nuget.org, create a trusted publishing policy f
 ## Releases
 
 1. Set `VersionPrefix` in [Puli.csproj](../src/Puli/Puli.csproj) to the release version.
-2. Push or merge to `master`. The workflow builds the CLI archives and packs the library once. On both systems it restores the candidate into an isolated consumer, runs the CPU suite and checks the hashes of the native libraries, 79 shaders and worker in portable and RID-specific output.
+2. Push or merge to `master`. The workflow builds the CLI archives and packs the library once. On both systems it restores the candidate into an isolated consumer, runs the CPU suite and checks the hashes of the native libraries, 80 shaders and worker in portable and RID-specific output.
 3. After both checks pass, the workflow checks the tested version on nuget.org. If it already exists, the workflow skips login and upload. If a previous build failed before publishing, push the fix to `master` with the same version to retry. No tag is required.
 
 Use **Run workflow** to build and test without publishing. Download `nuget`, `puli-win-x64` or `puli-linux-x64` from the run. Unpack the Linux tarball with `tar -xzf puli-linux-x64.tar.gz` to preserve executable permissions. Hosted runners do not run GPU inference. See the [runtime checks](runtime.md#build-from-source) for hardware testing.

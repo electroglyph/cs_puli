@@ -14,5 +14,5 @@ CMD cmake -S . -B artifacts/native-el8 -DCMAKE_BUILD_TYPE=Release \
     cmake --build artifacts/native-el8 --parallel && \
     /usr/libexec/platform-python -c 'import ctypes, sys; \
 libs = [ctypes.CDLL(path) for path in sys.argv[1:]]; \
-sys.exit(0 if all(lib.puli_abi() == 7 for lib in libs) else "Unexpected Puli ABI")' \
+sys.exit(0 if all(lib.puli_abi() == 8 for lib in libs) else "Unexpected Puli ABI")' \
       artifacts/native/libpuli_cuda.so artifacts/native/libpuli_vulkan.so

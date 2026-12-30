@@ -45,7 +45,7 @@ try {
     dotnet bin/Release/net11.0/Puli.Tests.dll
     dotnet publish -c Release -r $Rid --self-contained false --no-restore -o flat
     $assets = Get-ChildItem "$root/artifacts/runtimes/$Rid/native" -File
-    if ($assets.Count -ne 82) { throw "Incomplete staging directory for $Rid" }
+    if ($assets.Count -ne 83) { throw "Incomplete staging directory for $Rid" }
     foreach ($dir in "bin/Release/net11.0/runtimes/$Rid/native", 'flat') {
         foreach ($asset in $assets) {
             if ((Get-FileHash "$dir/$($asset.Name)").Hash -ne (Get-FileHash $asset).Hash) {
