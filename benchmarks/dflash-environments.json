@@ -67,5 +67,27 @@
     "driver": "Mesa 26.3.3-arch3.1",
     "gpu": "Intel(R) Arc(tm) A770 Graphics (DG2)",
     "draft_path": "native"
+  },
+  "radeon-8060s": {
+    "backend": "vulkan",
+    "device": 0,
+    "utc": "2026-12-30T04:12:34.644929+00:00",
+    "git": "e4a35b029f244d90680b05cfa28fe7d11bbb793e",
+    "os": "Linux-7.4.0-5-cachyos-x86_64-with-glibc2.44",
+    "sdk": "11.0.100",
+    "python": "3.14.10",
+    "draft_revision": "754662d2bdbd0ae561fa8602b3f3b250dbbffee8",
+    "draft_sha256": "cb9d353fe46babe895c02a94d62aa1daaf4085674799102e8628c842c4828b67",
+    "config_sha256": "103a79036ba9859665d09cf05008bba9fe1f823623439364091952db7a062af1",
+    "target_manifest_sha256": "e686ad681fc80d11a96c79506ad83d89f393a9072d3408879426c133c112e403",
+    "suite_date": "2026-12-28",
+    "prefill_date": "2026-12-29",
+    "cmake": [
+      "PULI_CUDA:BOOL=OFF",
+      "PULI_VULKAN:BOOL=ON"
+    ],
+    "driver": "Mesa 26.3.3-arch3.1",
+    "gpu": "AMD Radeon 8060S Graphics (RADV STRIX_HALO)",
+    "draft_path": "native"
   }
 }

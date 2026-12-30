@@ -17,13 +17,13 @@ All rates are **tokens/sec** with the [G64 v1 drafter](https://huggingface.co/el
 | RTX 3090 Ti CUDA | 1,716.5 | 1,922.5 | 208.2 | 585.4 |
 | RTX 3090 Ti Vulkan | 1,808.3 | 1,880.9 | 168.0 | 508.0 |
 | Arc A770 Vulkan | 697.3 | 677.7 | 94.3 | 238.3 |
-| Radeon 8060S Vulkan | 426.9 | 455.3 | 52.3 | 156.2 |
+| Radeon 8060S Vulkan | 424.5 | 445.1 | 52.4 | 155.7 |
 
 **Prefill** divides prompt length by time to first token, including scheduling and first-token selection. The two columns show medians for short and long versions of the same lighthouse story prompt. The model was warm and prefix caching was off.
 
 **Generation** counts tokens after the first, including time spent drafting and verifying. The single-request rate pools the [eleven prompts below](#single-request-dflash-generation-by-prompt). The eight-request rate combines all requests in the [eight-prompt parallel test](#parallel-dflash-requests). Use the parallel table to compare concurrency levels on the same workload.
 
-The RTX 3090 Ti and Arc A770 ran on Linux at commit `a2035f1` on December 29, 2026. The [Radeon 8060S](docs/radeon.md) results come from a separate host at `89f8a80`. Its [optional tree verifier](#radeon-8060s-on-linux) was disabled for these tables.
+The RTX 3090 Ti and Arc A770 ran on Linux at commit `a2035f1` on December 29, 2026. The [Radeon 8060S](docs/radeon.md) ran on a separate Linux host at `e4a35b0` with CLI 1.0.2 and Mesa RADV 26.3.3. Its [optional tree verifier](#radeon-8060s-on-linux) was disabled for these tables.
 
 [Reproduce the benchmarks](#reproduce-these-benchmarks) · [Run environments](benchmarks/dflash-environments.json) · [Prefill timings](benchmarks/draft-prefill-generation-linux-x64.csv) · [CLI logs](benchmarks/draft-verification-linux-x64.txt)
 
@@ -45,10 +45,10 @@ All rates are **tokens/sec**. Each burst runs concurrent requests on one GPU. Th
 | Arc A770 Vulkan | 2 | 668.1 | 127.9 | 80.0 | 96.0 |
 | Arc A770 Vulkan | 4 | 666.6 | 195.2 | 60.6 | 132.9 |
 | Arc A770 Vulkan | 8 | 672.2 | 238.3 | 38.8 | 164.7 |
-| Radeon 8060S Vulkan | 1 | 323.3 | 48.6 | 48.3 | 38.6 |
-| Radeon 8060S Vulkan | 2 | 348.8 | 73.1 | 45.9 | 53.5 |
-| Radeon 8060S Vulkan | 4 | 363.8 | 117.0 | 36.9 | 76.6 |
-| Radeon 8060S Vulkan | 8 | 382.1 | 156.2 | 23.9 | 94.5 |
+| Radeon 8060S Vulkan | 1 | 321.0 | 47.4 | 47.3 | 37.8 |
+| Radeon 8060S Vulkan | 2 | 349.4 | 71.8 | 45.4 | 53.2 |
+| Radeon 8060S Vulkan | 4 | 360.4 | 116.4 | 36.7 | 76.4 |
+| Radeon 8060S Vulkan | 8 | 374.9 | 155.7 | 24.0 | 93.8 |
 
 Effective prefill runs until every request has its first token. Aggregate generation counts subsequent tokens from the earliest first token to the last completion. Those intervals can overlap. Per-request generation uses each request’s own decode time. The last column covers the entire burst. Rates are medians across three passes after warmup.
 
@@ -60,18 +60,18 @@ Generation in **tokens/sec**. Each cell shows **default / wide** generation rate
 
 | Prompt | RTX 3090 Ti CUDA | RTX 3090 Ti Vulkan | Arc A770 Vulkan | Radeon 8060S Vulkan |
 |---|---:|---:|---:|---:|
-| Single JSON object | 420.4 / 478.3 | 417.1 / 423.1 | 222.1 / 214.8 | 128.7 / 129.3 |
-| Records to JSON | 409.0 / 435.9 | 376.6 / 389.3 | 205.9 / 196.2 | 120.7 / 119.2 |
-| Repeated text | 534.7 / 552.2 | 472.8 / 490.3 | 256.8 / 246.7 | 150.2 / 149.0 |
-| Translation | 324.7 / 296.1 | 227.4 / 264.4 | 129.8 / 133.5 | 72.0 / 79.7 |
-| Math | 255.1 / 257.4 | 202.1 / 230.2 | 115.9 / 115.4 | 63.5 / 69.7 |
-| Factual answer | 218.2 / 281.0 | 196.2 / 248.9 | 112.8 / 126.9 | 61.2 / 76.3 |
-| Python | 210.4 / 193.7 | 169.9 / 175.1 | 99.0 / 87.9 | 52.8 / 53.3 |
-| SQL | 214.6 / 194.4 | 174.4 / 174.1 | 101.1 / 88.0 | 54.4 / 53.5 |
-| Explanation | 142.7 / 121.6 | 110.9 / 109.4 | 65.4 / 54.8 | 34.4 / 33.0 |
+| Single JSON object | 420.4 / 478.3 | 417.1 / 423.1 | 222.1 / 214.8 | 130.4 / 129.8 |
+| Records to JSON | 409.0 / 435.9 | 376.6 / 389.3 | 205.9 / 196.2 | 121.3 / 119.8 |
+| Repeated text | 534.7 / 552.2 | 472.8 / 490.3 | 256.8 / 246.7 | 151.0 / 150.1 |
+| Translation | 324.7 / 296.1 | 227.4 / 264.4 | 129.8 / 133.5 | 72.4 / 80.4 |
+| Math | 255.1 / 257.4 | 202.1 / 230.2 | 115.9 / 115.4 | 63.5 / 70.1 |
+| Factual answer | 218.2 / 281.0 | 196.2 / 248.9 | 112.8 / 126.9 | 61.3 / 76.4 |
+| Python | 210.4 / 193.7 | 169.9 / 175.1 | 99.0 / 87.9 | 52.8 / 53.5 |
+| SQL | 214.6 / 194.4 | 174.4 / 174.1 | 101.1 / 88.0 | 54.6 / 53.5 |
+| Explanation | 142.7 / 121.6 | 110.9 / 109.4 | 65.4 / 54.8 | 34.4 / 33.1 |
 | Description | 128.7 / 111.4 | 100.1 / 100.0 | 58.9 / 50.3 | 31.1 / 29.3 |
-| Story | 118.6 / 109.6 | 93.7 / 98.1 | 55.0 / 49.5 | 29.0 / 29.9 |
-| **Pooled generation** | 208.2 / 194.3 | 168.0 / 174.2 | 94.3 / 87.7 | 52.3 / 52.7 |
+| Story | 118.6 / 109.6 | 93.7 / 98.1 | 55.0 / 49.5 | 29.1 / 29.8 |
+| **Pooled generation** | 208.2 / 194.3 | 168.0 / 174.2 | 94.3 / 87.7 | 52.4 / 52.8 |
 
 These tests use one active request, greedy streaming and no prefix caching. Each task shows the median of three runs after warmup. The pooled rate divides all tokens after the first in each response by their total generation time, including drafting and verification. Every drafted run in the single-request suite matched the target-only output token for token. The pooled Arc A770 rate includes a slower second adaptive story run. See the [raw timings](benchmarks/dflash-suite-vulkan0.jsonl).
 

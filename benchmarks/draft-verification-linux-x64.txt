@@ -79,11 +79,11 @@ Vulkan 0: AMD Radeon 8060S Graphics (RADV STRIX_HALO)
 FP16 subgroups on, matrix tile 16
 Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 0, 2263 input tokens, loaded in 2.19s
+Vulkan device 0, 2263 input tokens, loaded in 2.22s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,9.007,14.21,4939.01,0.01,78.84,81.04
-2,1,128,9.085,14.09,5001.76,0.00,79.86,83.49
-3,1,128,9.051,14.14,4970.84,0.00,79.30,81.40
+1,1,128,9.231,13.87,5072.52,0.00,81.04,83.11
+2,1,128,9.257,13.83,5110.44,0.00,80.57,84.07
+3,1,128,9.243,13.85,5084.44,0.00,80.36,87.51
 Accepted 222 of 1143 proposed tokens.
 Verified history supplied 0 proposal blocks.
 
@@ -94,18 +94,8 @@ Register matrix path 18
 Native Vulkan DFlash-2 INT4 G64, matrix tile 16
 Vulkan device 0, 159 input tokens, loaded in 2.17s
 run,requests,generated,wall_s,output_tokens_per_s,mean_ttft_ms,p50_gap_ms,p95_gap_ms,p99_gap_ms
-1,1,128,4.921,26.01,391.75,0.02,79.43,80.70
-2,1,128,4.871,26.28,372.49,0.00,76.76,79.02
-3,1,128,4.878,26.24,370.99,0.00,77.31,78.89
+1,1,128,5.026,25.47,384.89,0.01,80.25,85.06
+2,1,128,4.962,25.80,374.60,0.00,78.65,79.93
+3,1,128,4.946,25.88,369.96,0.00,78.50,79.45
 Accepted 201 of 1248 proposed tokens.
 Verified history supplied 0 proposal blocks.
-
-Radeon 8060S / vulkan / chat
-Vulkan 0: AMD Radeon 8060S Graphics (RADV STRIX_HALO)
-FP16 subgroups on, matrix tile 16
-Register matrix path 18
-Native Vulkan DFlash-2 INT4 G64, matrix tile 16
-Vulkan device 0, 159 input tokens, loaded in 2.20s
-Accepted 67 of 416 proposed tokens.
-Verified history supplied 0 proposal blocks.
-128 generated, first token 0.413s, decode 27.55 tokens/s
