@@ -44,13 +44,20 @@ __global__ void run(const uint *__restrict__ W, float *X, uint *C, const uint *M
 #include "fast.cuh"
 #include "gqa.cuh"
 #include "draft.cuh"
+constexpr uint kvTileBudget = 80;
 // Tune the K partition by projection shape. Each CTA produces 64 or 128
 // channels. The 19968-wide gate and up matrices already span many SMs,
 // whereas the 4096-wide Q and attention gate need more parallelism.
 static uint partitions(const Args &p) {
     uint rows = p.i;
-    if (!p.g)
-        return rows <= 32 ? 24 : rows <= 64 ? 32 : 16;
+    if (!p.g) {
+        if (rows <= 64)
+            return rows <= 32 ? 24 : 32;
+        // Paired K/V launches eight blocks per 32-row tile per split.
+        // Cap the grid at 640 blocks to limit FP32 partial writes and reads.
+        uint tiles = (rows + 31) / 32;
+        return std::min(16u, kvTileBudget / tiles); // 5 to 16 splits for up to 512 rows.
+    }
     if (p.d == 4096)
         return rows <= 16 ? 12 : rows <= 32 ? 10 : rows <= 64 ? 5 : rows <= 128 ? 4 : rows <= 256 ? 2 : 1;
     if (p.d == 19968)
@@ -114,7 +121,6 @@ struct Device {
         cudaFree(meta);
         cudaFree(features);
         cudaFree(work);
-        cudaFree(partialSums);
         cudaFree(scratch);
     }
     // A single launch covers both outputs when their dimensions and kernel
@@ -255,18 +261,22 @@ struct Device {
         }
     }
 };
-API const char *create(Device **out, int index, uint work, uint meta, uint rows, const char *) try {
+API const char *create(Device **out, int index, uint work, uint meta, uint rows, uint partialOffset, const char *) try {
     CHECK(cudaSetDevice(index));
     auto d = *out = new Device{};
     d->index = index;
     d->featureRows = rows;
     CHECK(cudaStreamCreateWithFlags(&d->stream, cudaStreamNonBlocking));
 
+    // The managed offset counts floats. The target head and DFlash run
+    // sequentially on this stream, after earlier reductions have finished.
+    work = std::max(work, (partialOffset + minPartialWords) * 4u);
     CHECK(cudaMalloc(&d->work, work));
     CHECK(cudaMalloc(&d->meta, meta));
     // The largest split ternary grid writes 256 x 4096 x 2 floats.
-    // Paired K/V exceeds that bound only above 256 rows (16 splits).
-    CHECK(cudaMalloc(&d->partialSums, std::max(minPartialWords, rows * 2 * 256 * 16) * sizeof(float)));
+    // Paired K/V needs at most 80 tiles x 32 rows x 2 x 256 floats.
+    static_assert(kvTileBudget * 32 * 2 * 256 <= minPartialWords);
+    d->partialSums = d->work + partialOffset;
     CHECK(cudaMemsetAsync(d->work, 0, work, d->stream));
     return nullptr;
 } catch (const std::exception &ex) {

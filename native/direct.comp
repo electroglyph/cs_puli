@@ -16,12 +16,14 @@
 #if defined(TERNARY) || defined(VOCAB) || OP==38
 #define D 16
 #define L 32
-#if OP==35 || OP==37 || OP==40 || OP==46 || OP==61
+#if defined(PREFILL_KV) || OP==35 || OP==37 || OP==40 || OP==46 || OP==61
 #define T 2
 #else
 #define T 1
 #endif
-#if OP==51 || OP==53 || OP==38 || OP==18
+#ifdef PREFILL_KV
+#define WAVES 1
+#elif OP==51 || OP==53 || OP==38 || OP==18
 #define WAVES 8
 #elif OP==36 || OP==37 || OP==40 || OP==46
 #define WAVES 1

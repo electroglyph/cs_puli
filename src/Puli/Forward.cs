@@ -48,20 +48,27 @@ internal sealed class Forward : IDisposable
         normalized = Reserve(6656);
         rotated = cursor;
         cursor += 4 * 6656 * ((options.BatchTokens + 63) / 64 * 64);
-        q = Reserve(4096);
-        k = Reserve(256);
-        v = Reserve(256);
+        // Attention finishes before the MLP writes its up projection.
+        // Its gate uses the first 4096 columns of the MLP gate allocation.
         gate = Reserve(19968);
-        temp = Reserve(6656);
         up = Reserve(19968);
+        q = up;
+        k = q + 4096 * options.BatchTokens;
+        v = k + 256 * options.BatchTokens;
+        temp = v + 256 * options.BatchTokens;
+        System.Diagnostics.Debug.Assert(temp + 4096 * options.BatchTokens <= cursor);
+
+        // Split projections and split attention reduce before the next stage.
+        // The vocabulary head runs last and needs neither MLP buffer nor partials.
         partials = cursor;
         // Up to 8 × 16 or 16 × 8 partials, or one row with up to 64.
         cursor += Math.Max(64, Math.Min(options.BatchTokens, 8) * 16) * 32 * 130;
-        logits = cursor;
+        logits = gate;
         ids = logits + options.HeadRows * 202048;
         Meta = new int[options.PageBase + options.Slots * 8192];
         Result = new float[Candidates * options.HeadRows];
-        device = new(options, (ids + Shards * Candidates * options.HeadRows) * 4, Meta.Length * 4);
+        int workWords = Math.Max(cursor, ids + Shards * Candidates * options.HeadRows);
+        device = new(options, workWords * 4, Meta.Length * 4, partials);
         try
         {
             if (options.Backend == Backend.Vulkan)

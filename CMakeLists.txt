@@ -97,6 +97,11 @@ if(PULI_VULKAN)
       DEPENDS native/grouped_rdna.comp VERBATIM)
     list(APPEND SHADERS "${OUT}/rdna${OP}.spv")
   endforeach()
+  # Long NVIDIA prompts use one subgroup per 32-row K/V tile.
+  add_custom_command(OUTPUT "${OUT}/66.spv"
+    COMMAND Vulkan::glslc -O --target-env=vulkan1.3 -DOP=38 -DPREFILL_KV "${CMAKE_CURRENT_SOURCE_DIR}/native/direct.comp" -o "${OUT}/66.spv"
+    DEPENDS native/direct.comp native/quad.inc native/warp.inc VERBATIM)
+  list(APPEND SHADERS "${OUT}/66.spv")
   # Alternate register layout for AMD wave32 cooperative matrices.
   foreach(OP 18 35 36 37 38 40 51 53 61 63 64 65)
     add_custom_command(OUTPUT "${OUT}/rdna${OP}.spv"

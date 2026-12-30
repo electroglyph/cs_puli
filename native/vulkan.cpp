@@ -72,6 +72,7 @@ enum Pipeline {
     Rdna80,
     Rdna176,
     Rdna128,
+    PrefillKV,
     PipelineCount
 };
 struct Device {
@@ -134,7 +135,7 @@ struct Device {
     bool xe = false;
     bool rdna = false;
     std::filesystem::path shaderFile(uint op) const {
-        bool wave = rdna && (op >= Rdna80 || op == SplitGrouped32 || op == Grouped32 ||
+        bool wave = rdna && ((op >= Rdna80 && op <= Rdna128) || op == SplitGrouped32 || op == Grouped32 ||
                              op == Direct16 || op == Convert || (op >= Trit32 && op <= KeyValue32) ||
                              op == Rotate32 || op == Trit32Wide ||
                              op == DraftQ16 || op == DraftDense16 || op == DraftWide16);
@@ -254,7 +255,7 @@ struct Device {
         if (host)
             VK(vkMapMemory(device, b.memory, 0, size, 0, &b.mapped));
     }
-    void init(int index, uint workBytes, uint metaBytes, const char *path) {
+    void init(int index, uint workBytes, uint metaBytes, uint partialOffset, const char *path) {
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         uint loader = VK_API_VERSION_1_1;
         vkEnumerateInstanceVersion(&loader);
@@ -408,7 +409,8 @@ struct Device {
              limits.maxComputeWorkgroupSubgroups >= 32;
         rdna = matrix == Matrix16 && props.vendorID == 0x1002;
         for (int i = 0; i < PipelineCount; i++) {
-            if ((i >= DraftQ8 && i <= DraftWide8) || (i >= Rdna80 && !rdna))
+            if ((i >= DraftQ8 && i <= DraftWide8) || (i >= Rdna80 && i <= Rdna128 && !rdna) ||
+                (i == PrefillKV && props.vendorID != 0x10de))
                 continue;
             // Split and grouped prefill projections use a different fragment layout.
             if (rdna && i > Grouped32 && i < SplitGrouped32)
@@ -472,9 +474,10 @@ struct Device {
         // Reorder the largest matrix and its three metadata bytes per 128 trits together.
         constexpr uint maxCodes = 19968u * 6656 / 4;
         if (pipelines[Split32] && pipelines[Merge32] && !std::getenv("PULI_NO_DIRECT") &&
-            uint64_t(workBytes) + 15 + 4 * partialWords <= maxRange) {
-            partial = (workBytes + 15) / 16 * 4;
-            workBytes = (partial + partialWords) * 4;
+            (uint64_t(partialOffset) + partialWords + 3) * 4 <= maxRange) {
+            // Merge32 addresses vec4s. Reuse attention and head storage.
+            partial = (partialOffset + 3) / 4 * 4;
+            workBytes = std::max(workBytes, (partial + partialWords) * 4);
         }
         allocate(work, std::max(workBytes, maxCodes + (matrix ? 3 * maxCodes / 32 : 0)));
         allocate(meta, metaBytes, true);
@@ -547,9 +550,9 @@ struct Device {
         vkUpdateDescriptorSets(device, 4, writes, 0, nullptr);
     }
 };
-API const char *create(Device **out, int index, uint work, uint meta, uint rows, const char *path) try {
+API const char *create(Device **out, int index, uint work, uint meta, uint rows, uint partialOffset, const char *path) try {
     auto d = *out = new Device{};
-    d->init(index, work, meta, path);
+    d->init(index, work, meta, partialOffset, path);
     d->featureRows = rows;
     return nullptr;
 } catch (const std::exception &ex) {
@@ -793,6 +796,12 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
                     rows = args.d / 128;
                     d->watchTiles = d->pipelines[Split16] != VK_NULL_HANDLE;
                 }
+            } else if (matrix16 && kv && rows >= 384 && d->pipelines[PrefillKV]) {
+                // Long prompts supply enough tiles to finish each K reduction
+                // in registers. Keep the eight-subgroup kernel for short tails.
+                op = PrefillKV;
+                groups /= 16;
+                rows = (rows + 31) / 32;
             } else if (matrix16 && (!kv || rows >= 2)) {
                 bool wide = !kv && rows > 16;
                 if (ternary) {
@@ -846,7 +855,7 @@ API const char *execute(Device *d, const Command *cmds, int n, const uint *m, ui
                 rows = (rows + 3) / 4;
             }
         }
-        if ((op == KeyValue32 || op == KeyValue16 || op == KeyValue1 || op == KeyValue4) &&
+        if ((op == PrefillKV || op == KeyValue32 || op == KeyValue16 || op == KeyValue1 || op == KeyValue4) &&
             pairedKV(cmds, i, n)) {
             // The shader knows K=6656 and N=256. Reuse c,d,g,h for
             // the value projection, selected by workgroup z.

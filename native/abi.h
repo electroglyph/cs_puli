@@ -26,7 +26,7 @@ inline bool pairedKV(const Command *cmds, int i, int n) {
            k.args.d == 256 && v.args.d == 256 && !k.args.g && !v.args.g;
 }
 // Covers command meanings, scratch layout and the upload directory.
-API uint puli_abi() { return 7; }
+API uint puli_abi() { return 8; }
 static thread_local std::string error;
 
 #include <cstdlib>
@@ -45,10 +45,13 @@ struct Profile {
     template <class Duration> void report(const Command *commands, int n, Duration duration) {
         const char *names[] = {"rotate", "rms",     "ternary", "qk",  "max",    "attention", "top64",
                                "select", "prefill", "merge",   "K/V", "output", "embed"};
-        double ms[13]{};
+        double ms[13]{}, ternaryOps = 0;
         for (int i = 0; i < n; i++) {
             auto c = commands[i];
             uint id = c.op;
+            // Count useful matrix entries only, excluding padded rows.
+            if (id == 2 && c.args.g)
+                ternaryOps += 2.0 * c.args.i * c.args.c * c.args.d;
             if (id == 2 && !c.args.g)
                 id = c.layer == 53 ? 11 : 10;
             if (id == 0 && c.args.e && !c.args.i)
@@ -59,6 +62,8 @@ struct Profile {
         for (int i = 0; i < 13; i++)
             if (ms[i] > 0)
                 fprintf(stderr, " %s=%.3f", names[i], ms[i]);
+        if (ms[2] > 0 && commands->rows > 64)
+            fprintf(stderr, " (effective ternary %.1f TFLOP/s)", ternaryOps / (ms[2] * 1e9));
         fprintf(stderr, "\n");
     }
 };

@@ -112,7 +112,12 @@ internal static class ProjectionChecks
                     sum += (double)input[j / channels * Width + k] * weights[j % channels * Width + k];
                 expected[j] = sum / Math.Sqrt(512);
             }
-            foreach (int rows in new[] { 1, 2, 3, 4, 7, 8, 9, 11, 12, 15, 16, 17, 24, 32, 33, 64, 65, 97, 128, 159, 160, 165, 192, 193, 225, 256, 257, 384, 417, 512 })
+            // Include the first row of each new CUDA K/V split count above 160.
+            foreach (int rows in new[]
+            {
+                1, 2, 3, 4, 7, 8, 9, 11, 12, 15, 16, 17, 24, 32, 33, 64, 65, 97, 128, 159, 160,
+                161, 165, 192, 193, 225, 256, 257, 289, 321, 353, 383, 384, 385, 417, 449, 512
+            })
             {
                 if (rows > maxRows)
                     continue;

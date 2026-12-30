@@ -16,7 +16,7 @@ internal sealed unsafe class Device : SafeHandleZeroOrMinusOneIsInvalid
     private readonly delegate* unmanaged[Cdecl]<nint, int, byte*, int, int, nint> upload;
     private readonly delegate* unmanaged[Cdecl]<nint, Command*, int, int*, int, float*, int, int, nint> execute;
 
-    internal Device(EngineOptions options, int workSize, int metaSize) : base(true)
+    internal Device(EngineOptions options, int workSize, int metaSize, int? partialOffset = null) : base(true)
     {
         string backend = options.Backend switch
         {
@@ -29,16 +29,17 @@ internal sealed unsafe class Device : SafeHandleZeroOrMinusOneIsInvalid
         try
         {
             if (!NativeLibrary.TryGetExport(library, "puli_abi", out nint abi) ||
-                ((delegate* unmanaged[Cdecl]<int>)abi)() != 7)
+                ((delegate* unmanaged[Cdecl]<int>)abi)() != 8)
                 throw new InvalidOperationException($"Incompatible {name}. Rebuild the native libraries and shaders.");
             destroy = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(library, "destroy");
             upload = (delegate* unmanaged[Cdecl]<nint, int, byte*, int, int, nint>)NativeLibrary.GetExport(library, "upload");
             execute = (delegate* unmanaged[Cdecl]<nint, Command*, int, int*, int, float*, int, int, nint>)NativeLibrary.GetExport(library, "execute");
-            var create = (delegate* unmanaged[Cdecl]<nint*, int, int, int, int, byte*, nint>)NativeLibrary.GetExport(library, "create");
+            var create = (delegate* unmanaged[Cdecl]<nint*, int, int, int, int, int, byte*, nint>)NativeLibrary.GetExport(library, "create");
             nint device = 0;
             fixed (byte* path = Encoding.UTF8.GetBytes(AppContext.BaseDirectory + "\0"))
             {
-                var error = create(&device, options.DeviceIndex, workSize, metaSize, options.BatchTokens, path);
+                var error = create(&device, options.DeviceIndex, workSize, metaSize, options.BatchTokens,
+                    partialOffset ?? workSize / sizeof(float), path);
                 SetHandle(device);
                 Check(error);
             }
