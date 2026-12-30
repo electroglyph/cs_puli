@@ -5,11 +5,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($CudaOnly -and $VulkanOnly) { throw 'Select at least one GPU backend.' }
+$cmake = Get-Command cmake.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (!$cmake) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $cmake = & $vswhere -latest -products * -find 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe' |
+            Select-Object -First 1
+    }
+    if (!$cmake) { throw 'Install CMake 3.24+ or Visual Studio C++ CMake tools.' }
+}
 Push-Location $PSScriptRoot
 try {
-    cmake -S . -B artifacts/build -A x64 "-DPULI_CUDA=$(-not $VulkanOnly)" "-DPULI_VULKAN=$(-not $CudaOnly)" "-DCMAKE_CUDA_ARCHITECTURES=$CudaArchitecture"
+    & $cmake -S . -B artifacts/build -A x64 "-DPULI_CUDA=$(-not $VulkanOnly)" "-DPULI_VULKAN=$(-not $CudaOnly)" "-DCMAKE_CUDA_ARCHITECTURES=$CudaArchitecture"
     if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
-    cmake --build artifacts/build --config Release --parallel
+    & $cmake --build artifacts/build --config Release --parallel
     if ($LASTEXITCODE) { throw 'Native build failed.' }
     dotnet restore Puli.slnx --locked-mode
     if ($LASTEXITCODE) { throw 'Package restore failed.' }
