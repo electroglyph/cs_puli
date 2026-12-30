@@ -3,10 +3,16 @@ using System.Globalization;
 using Puli;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["--version"])
+{
+    Console.WriteLine(typeof(Program).Assembly.GetName().Version!.ToString(3));
+    return 0;
+}
 if (args.Length == 0 || args[0] is "help" or "-h" or "--help")
 {
     Console.WriteLine("""
     puli inspect | verify | chat "prompt" | generate "text" | bench "prompt"
+      --version             Print the application version
       --model PATH          Checkpoint directory (or PULI_MODEL)
       --backend cuda|vulkan --device 0
       --slots 4             Concurrent sequence limit (bench grows to --parallel, max 64)
