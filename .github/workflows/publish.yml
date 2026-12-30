@@ -138,11 +138,34 @@ jobs:
         with:
           name: nuget
           path: packages
+      - name: Check whether the tested version is already on NuGet
+        id: release
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem packages/*.nupkg)
+          if ($packages.Count -ne 1 -or $packages[0].BaseName -notmatch '^cs_puli\.(\d+\.\d+\.\d+)$') {
+            throw 'Expected one cs_puli release package'
+          }
+          $version = $Matches[1]
+          $response = Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/cs_puli/index.json -SkipHttpErrorCheck
+          switch ($response.StatusCode) {
+            404 { $exists = $false }
+            200 {
+              $versions = ($response.Content | ConvertFrom-Json).versions
+              if (!$versions) { throw 'Invalid NuGet version index' }
+              $exists = $versions -contains $version
+            }
+            default { throw "NuGet lookup failed with HTTP $($response.StatusCode)" }
+          }
+          if ($exists) { Write-Host "cs_puli $version is already published. Skipping login and upload." }
+          "publish=$(!$exists)" >> $env:GITHUB_OUTPUT
       - uses: NuGet/login@v1
+        if: steps.release.outputs.publish == 'true'
         id: login
         with:
           user: electroglyph
       - name: Publish tested package
+        if: steps.release.outputs.publish == 'true'
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push packages/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
