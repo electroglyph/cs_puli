@@ -118,8 +118,8 @@ With the two checkpoints in `~/LLM`, build once and use the streaming chat launc
 
 For repeated requests, run `./puli-fast` without arguments. Enter one independent prompt per line and use `/quit` to exit. Both models stay in memory. The engine reuses matching prompt prefixes and starts each answer with a fresh conversation. To set a custom budget in this mode, use `./puli-fast --interactive --prefix --max 1024`.
 
-The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. Set `PULI_MODEL` and `PULI_DRAFT` to change the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
+The launcher runs `./puli chat` with Vulkan, the stream profile, the INT4 G64 drafter and `--lookahead 15`. It looks for G64 v2 first and falls back to G64 v1 when the v2 files are absent. Set `PULI_MODEL` and `PULI_DRAFT` to override the paths. For target-only chat, use `./puli chat 'Why does ice float?' --profile stream`. A Vulkan-only CLI build selects Vulkan by default.
 
 On the Ryzen AI Max+ PRO 395 with Mesa RADV 26.3.3, startup should print `Register matrix path 18` and `Native Vulkan DFlash-2 INT4 G64, matrix tile 16`. The runtime checks the GPU's wave32 matrix layout before enabling the RDNA shaders. This path needs no Python worker.
 
-The launcher enables [tree verification at width 15](docs/radeon.md#launcher-settings-on-the-11-prompt-suite). Pass `--lookahead 0` for adaptive tree verification. Set `PULI_TREE=0` to use the linear verifier from the shared tables.
+The launcher enables [tree verification at width 15](docs/radeon.md#launcher-settings-on-the-11-prompt-suite), which averaged **61.6 tokens/sec** on the same eleven prompts with G64 v1. Pass `--lookahead 0` for adaptive tree verification. Set `PULI_TREE=0` to use the linear verifier from the shared tables.

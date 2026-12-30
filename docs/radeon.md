@@ -4,12 +4,12 @@ For comparisons with the RTX 3090 Ti and Arc A770, use the [shared DFlash benchm
 
 ## Launcher settings on the 11-prompt suite
 
-Both verifier runs used the [production scheduler benchmark](../tools/DraftProbe/README.md#production-scheduler-benchmark) with the same prompt order, output budgets, warmup and three passes. Prompt lookup and prefix caching were disabled. All 99 output sequences in the tree run matched the corresponding linear run, including the target-only controls. Rates are pooled generation tokens/sec.
+Both verifier runs used commit `e4a35b0` with G64 v1 and the [production scheduler benchmark](../tools/DraftProbe/README.md#production-scheduler-benchmark) with the same prompt order, output budgets, warmup and three passes. Prompt lookup and prefix caching were disabled. All 99 output sequences in the tree run matched the corresponding linear run, including the target-only controls. Rates are pooled generation tokens/sec.
 
 | Verification | Target only | Adaptive 7–15 | Fixed 15 |
 |---|---:|---:|---:|
-| [Linear](../benchmarks/dflash-suite-radeon-8060s.jsonl) | 25.9 | 52.3 | 52.7 |
-| [Tree](../benchmarks/radeon-8060s-tree-suite.jsonl) | 25.7 | 57.1 | 62.2 |
+| [Linear](../benchmarks/dflash-suite-radeon-8060s.jsonl) | 25.9 | 52.4 | 52.8 |
+| [Tree](../benchmarks/radeon-8060s-tree-suite.jsonl) | 25.7 | 56.6 | 61.6 |
 
 The launcher keeps width 15 because it was fastest here. Run `./puli-fast --interactive --prefix --lookahead 0` to enable adaptive tree verification. When the width changes, the GPU returns scores only for the requested depths. The verifier ignores any remaining scores from the previous step.
 
