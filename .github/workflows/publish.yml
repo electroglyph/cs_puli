@@ -34,12 +34,16 @@ jobs:
       - name: Install Vulkan SDK and build Linux CLI
         if: runner.os == 'Linux'
         run: |
+          # Ubuntu supplies the linkable loader. Use LunarG's headers and shader compiler.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev
           curl -fLsS --retry 3 https://vulkan.lunarg.com/sdk/download/1.4.370.0/linux/vulkansdk-linux-x86_64-1.4.370.0.tar.xz -o sdk.tar.xz
           echo "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4  sdk.tar.xz" | sha256sum -c -
           tar -xf sdk.tar.xz
           export VULKAN_SDK="$PWD/1.4.370.0/x86_64"
           export PATH="$VULKAN_SDK/bin:$PATH"
-          ./build.sh
+          ./build.sh -DVulkan_INCLUDE_DIR="$VULKAN_SDK/include" \
+            -DVulkan_GLSLC_EXECUTABLE="$VULKAN_SDK/bin/glslc"
           artifacts/puli/Puli.Cli --help
           tar -C artifacts/puli -czf puli-linux-x64.tar.gz .
       - name: Install Vulkan SDK and build Windows CLI
