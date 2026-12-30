@@ -8,7 +8,7 @@ In the `electroglyph` account on nuget.org, create a trusted publishing policy f
 
 ## Releases
 
-1. Set `VersionPrefix` in [Puli.csproj](../src/Puli/Puli.csproj) to the release version.
+1. Set the CLI `VersionPrefix` in [Directory.Build.props](../Directory.Build.props) and the NuGet `VersionPrefix` in [Puli.csproj](../src/Puli/Puli.csproj). Increment both patch versions for a fix release.
 2. Push or merge to `master`. The workflow builds the CLI archives and packs the library once. On both systems it restores the candidate into an isolated consumer, runs the CPU suite and checks the hashes of the native libraries, 80 shaders and worker in portable and RID-specific output.
 3. After both checks pass, the workflow checks the tested version on nuget.org. If it already exists, the workflow skips login and upload. If a previous build failed before publishing, push the fix to `master` with the same version to retry. No tag is required.
 
