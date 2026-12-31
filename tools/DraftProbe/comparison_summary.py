@@ -5,8 +5,6 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-HASHES = [None, "cb9d353fe46babe895c02a94d62aa1daaf4085674799102e8628c842c4828b67",
-          "9cc5167b8f977c8ed4f1d70539921ed86137964bfc65e3a2343bb0e50f497862"]
 ORDER = [0, 1, 2, 2, 1]
 MIX = ["Copy", "Python", "SQL", "Math", "Explanation", "Description", "Story", "Extraction"]
 
@@ -20,8 +18,16 @@ def load(path):
     with path.open() as stream:
         rows = list(map(json.loads, stream))
     check(rows and len({(r["backend"], r["device"]) for r in rows}) == 1, f"Invalid device: {path}")
+    checkpoints = {}
     for r in rows:
-        check(r["version"] in range(3) and r["draft_sha256"] == HASHES[r["version"]], f"Wrong weights: {path}")
+        version = r["version"]
+        check(version in range(3), f"Wrong version: {path}")
+        digest = r["draft_sha256"]
+        if version == 0:
+            check(digest is None, f"Unexpected target checkpoint: {path}")
+        else:
+            check(isinstance(digest, str) and digest, f"Missing draft checkpoint: {path}")
+            check(checkpoints.setdefault(version, digest) == digest, f"Mixed draft checkpoints: {path}")
     return rows
 
 

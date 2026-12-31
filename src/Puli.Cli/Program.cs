@@ -92,7 +92,7 @@ try
         Console.WriteLine(File.ReadAllText(Path.Combine(path, "pack.json")));
         Console.WriteLine($"KV allocation {options.CacheBytes / 1048576.0:F2} MiB for {options.Slots} slots and {options.CacheTokens} shared tokens");
         if (command == "verify")
-            Console.WriteLine("Checkpoint hashes verified.");
+            Console.WriteLine("Checkpoint structure verified.");
         return 0;
     }
     bool interactive = flags.ContainsKey("--interactive");

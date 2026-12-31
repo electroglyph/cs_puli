@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from comparison_summary import HASHES, MIX, check
+from comparison_summary import MIX, check
 
 
 def read(path):
@@ -27,6 +27,7 @@ def summarize(directory, device, cutoff, levels):
     for mode in modes:
         bursts = read(directory / f"{device}-{mode}.jsonl")
         check(len(bursts) == 3 * len(levels), f"Incomplete sweep for {device}/{mode}")
+        draft_hash = None
         for n in levels:
             rows = [b for b in bursts if b["parallel"] == n]
             label = f"{device}/{mode}/{n}"
@@ -35,8 +36,12 @@ def summarize(directory, device, cutoff, levels):
             proposed = accepted = single = paired = 0
             for b in rows:
                 results, trial = b["results"], b["run"]
+                if mode and draft_hash is None:
+                    draft_hash = b["draft_sha256"]
+                check(isinstance(draft_hash, str) and draft_hash if mode else draft_hash is None,
+                      f"Missing draft checkpoint at {label}")
                 check(b["backend"].lower() + str(b["device"]) == device and
-                      b["threshold"] == mode and b["draft_sha256"] == HASHES[int(mode != 0)] and
+                      b["threshold"] == mode and b["draft_sha256"] == draft_hash and
                       0 <= b["accepted"] <= b["proposed"], f"Wrong configuration at {label}")
                 check([r["Name"] for r in results] == [MIX[(i + 3 * trial) % len(MIX)] for i in range(n)],
                       f"Unexpected task order at {label}")

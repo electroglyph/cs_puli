@@ -14,7 +14,6 @@
     <None Include="../../docs/nuget.md" Pack="true" PackagePath="README.md" />
     <None Include="../../artifacts/runtimes/**/*" Pack="true" PackagePath="runtimes/" />
     <None Update="dflash.py" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="Checkpoint.sha256" />
     <PackageReference Include="gigatoken_cs" Version="0.14.2" />
     <InternalsVisibleTo Include="Puli.Tests" />
     <InternalsVisibleTo Include="DraftProbe" />

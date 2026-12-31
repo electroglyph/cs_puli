@@ -4,7 +4,6 @@ import json
 import sys
 from pathlib import Path
 
-V1 = "cb9d353fe46babe895c02a94d62aa1daaf4085674799102e8628c842c4828b67"
 WIDTHS = (0, 16, 24, 32, 48, 64)
 TASKS = ["Copy", "Python", "SQL", "Math", "Explanation", "Description", "Story", "Extraction"]
 
@@ -15,6 +14,7 @@ def summarize(directory):
         for variant, widths in (("stock", WIDTHS), ("graph64", (24, 32, 64))):
             if variant == "graph64" and device != "cuda0":
                 continue
+            draft_hash = None
             for width in widths:
                 path = directory / variant / f"{device}-8-{width}.jsonl"
                 with path.open() as stream:
@@ -25,8 +25,12 @@ def summarize(directory):
                 times = []
                 for b in bursts:
                     results = b["results"]
+                    if width and draft_hash is None:
+                        draft_hash = b["draft_sha256"]
+                    if (not width and b["draft_sha256"] is not None) or (width and not draft_hash):
+                        raise ValueError(f"Missing checkpoint in {path}")
                     if (b["backend"].lower() + str(b["device"]) != device or
-                            b["draft_sha256"] != (V1 if width else None) or
+                            b["draft_sha256"] != (draft_hash if width else None) or
                             (b["rows"], b["parallel"], b["slots"], b["offset"]) != (width, 8, 8, 0) or
                             [r["Name"] for r in results] != TASKS or
                             any(len(r["Ids"]) != 96 or not 0 < r["First"] < r["End"] for r in results) or

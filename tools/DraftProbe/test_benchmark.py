@@ -91,10 +91,25 @@ class BenchmarkTests(unittest.TestCase):
             benchmark.check_path(run, meta, "parallel")
 
     def test_mixed_checkpoints(self):
-        path = self.runs["cuda0"] / "dflash-parallel-cuda0.jsonl"
-        path.write_text(path.read_text().replace(benchmark.WEIGHTS, "other", 1))
+        directory = self.runs["cuda0"]
+        meta = json.loads((directory / "environment.json").read_text())
+        path = directory / "dflash-parallel-cuda0.jsonl"
+        path.write_text(path.read_text().replace(meta["draft_sha256"], "other", 1))
         with self.assertRaisesRegex(SystemExit, "checkpoint"):
-            benchmark.read_results(self.runs["cuda0"])
+            benchmark.read_results(directory)
+
+    def test_custom_checkpoints_are_accepted(self):
+        directory = self.runs["cuda0"]
+        path = directory / "environment.json"
+        meta = json.loads(path.read_text())
+        old = meta["draft_sha256"]
+        meta.update(draft_sha256="a" * 64, config_sha256="b" * 64,
+                    target_manifest_sha256="c" * 64)
+        path.write_text(json.dumps(meta))
+        for mode in ("suite", "parallel"):
+            log = directory / f"dflash-{mode}-cuda0.jsonl"
+            log.write_text(log.read_text().replace(old, "a" * 64))
+        benchmark.read_results(directory)
 
     def test_reject_parallel_burst_without_drafting(self):
         path = self.runs["cuda0"] / "dflash-parallel-cuda0.jsonl"

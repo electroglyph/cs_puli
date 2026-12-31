@@ -1,62 +1,216 @@
 using System.Runtime.InteropServices;
 using System.Buffers.Binary;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Puli;
 
 public static class Checkpoint
 {
-    private static readonly Dictionary<string, string> Hashes = ReadManifest();
-    private static Dictionary<string, string> ReadManifest()
-    {
-        using var stream = typeof(Checkpoint).Assembly.GetManifestResourceStream("Puli.Checkpoint.sha256")!;
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).ToDictionary(line => line[66..].Trim(), line => line[..64]);
-    }
+    private static readonly string[] RequiredFiles =
+    [
+        "chat_template.jinja", "config.json", "generation_config.json", "pack.json", "tokenizer.json",
+        "embedding.st", "head.st", "scales.st",
+        .. Enumerable.Range(0, 52).Select(i => $"layer-{i:00}.st")
+    ];
+
     public static void Verify(string directory)
     {
-        Parallel.ForEach(Hashes.Keys, new ParallelOptions { MaxDegreeOfParallelism = 4 },
+        Parallel.ForEach(RequiredFiles, new ParallelOptions { MaxDegreeOfParallelism = 4 },
             name => CheckFile(directory, name));
+        ValidateConfiguration(directory);
     }
-    internal static void Validate(string name, byte[] hash)
-    {
-        if (!Convert.ToHexString(hash).Equals(Hashes[name], StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"Wrong checkpoint or corrupt file: {name}");
-    }
+
     internal static void CheckFile(string directory, string name)
     {
-        using var input = File.OpenRead(Path.Combine(directory, name));
-        Validate(name, SHA256.HashData(input));
+        string path = Path.Combine(directory, name);
+        if (name.EndsWith(".st", StringComparison.Ordinal))
+        {
+            TensorFile.CheckFile(path, name);
+            return;
+        }
+        using var stream = File.OpenRead(path);
+        if (name.EndsWith(".json", StringComparison.Ordinal))
+        {
+            using var document = JsonDocument.Parse(stream);
+        }
+        else if (stream.Length == 0)
+            throw new InvalidDataException($"Empty checkpoint file: {name}");
+    }
+
+    internal static void ValidateConfiguration(string directory)
+    {
+        using var pack = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "pack.json")));
+        var metadata = pack.RootElement;
+        if (metadata.GetProperty("format").GetString() != "glimmer-ternary-v1" ||
+            metadata.GetProperty("layers").GetInt32() != 52 ||
+            metadata.GetProperty("modality").GetString() != "text")
+            throw new InvalidDataException("Unsupported target pack structure");
+        using var config = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(directory, "config.json")));
+        var text = config.RootElement.GetProperty("text_config");
+        if (text.GetProperty("num_hidden_layers").GetInt32() != 52 ||
+            text.GetProperty("hidden_size").GetInt32() != 6656 ||
+            text.GetProperty("intermediate_size").GetInt32() != 19968 ||
+            text.GetProperty("num_attention_heads").GetInt32() != 32 ||
+            text.GetProperty("num_key_value_heads").GetInt32() != 2 ||
+            text.GetProperty("head_dim").GetInt32() != 128 ||
+            text.GetProperty("vocab_size").GetInt32() != 202048 ||
+            text.GetProperty("sliding_window").GetInt32() != 2048 ||
+            text.GetProperty("layer_types").GetArrayLength() != 52 ||
+            text.GetProperty("layer_rope_theta").GetArrayLength() != 52)
+            throw new InvalidDataException("Unsupported target model configuration");
     }
 }
 
 internal sealed class TensorFile
 {
+    private sealed record Entry(int Start, int Length, string Type, int[] Shape);
+    private readonly record struct MatrixSpec(string Name, int K, int N, bool Ternary);
+    private static readonly MatrixSpec[] Matrices =
+    [
+        new("self_attn.q_proj", 6656, 4096, true),
+        new("self_attn.k_proj", 6656, 256, false),
+        new("self_attn.v_proj", 6656, 256, false),
+        new("self_attn.gate_proj", 6656, 4096, true),
+        new("self_attn.o_proj", 4096, 6656, true),
+        new("mlp.gate_proj", 6656, 19968, true),
+        new("mlp.up_proj", 6656, 19968, true),
+        new("mlp.down_proj", 19968, 6656, true)
+    ];
+
     private readonly byte[] bytes;
-    private readonly Dictionary<string, (int Start, int Length)> offsets = [];
+    private readonly Dictionary<string, Entry> offsets;
+
     private TensorFile(string directory, string name, byte[]? storage)
     {
         using var stream = File.OpenRead(Path.Combine(directory, name));
-        if (storage is not null && storage.Length != stream.Length)
-            throw new InvalidDataException($"Unexpected size for {name}");
+        // Reuse the standard layer allocation when possible, but permit larger
+        // headers and additional tensors in otherwise compatible checkpoints.
+        if (storage is not null && storage.Length < stream.Length)
+            storage = null;
         bytes = storage ?? GC.AllocateUninitializedArray<byte>(checked((int)stream.Length));
-        stream.ReadExactly(bytes);
-        // Exact file digests also pin all tensor shapes, types and offsets.
-        Checkpoint.Validate(name, SHA256.HashData(bytes));
-        int size = checked((int)BinaryPrimitives.ReadInt64LittleEndian(bytes));
+        stream.ReadExactly(bytes.AsSpan(0, checked((int)stream.Length)));
+        int size = HeaderSize(bytes.AsSpan(0, 8), stream.Length, name);
         using var header = JsonDocument.Parse(bytes.AsMemory(8, size));
-        foreach (var entry in header.RootElement.EnumerateObject())
-        {
-            if (entry.Name == "__metadata__")
-                continue;
-            var range = entry.Value.GetProperty("data_offsets");
-            int start = range[0].GetInt32();
-            offsets.Add(entry.Name, (checked(8 + size + start), range[1].GetInt32() - start));
-        }
+        offsets = ReadEntries(header.RootElement, stream.Length - 8 - size, 8 + size, name);
     }
-    // Hash the next files while the engine packs and uploads the current one.
-    // At most four 101 MiB layer buffers are live, plus the three shared files.
+
+    private static int HeaderSize(ReadOnlySpan<byte> prefix, long fileLength, string name)
+    {
+        long size = BinaryPrimitives.ReadInt64LittleEndian(prefix);
+        if (size <= 0 || size > 64 * 1024 * 1024 || size > fileLength - 8 || size > int.MaxValue)
+            throw new InvalidDataException($"Invalid tensor header: {name}");
+        return (int)size;
+    }
+
+    private static Dictionary<string, Entry> ReadEntries(JsonElement header, long dataLength, long dataBase, string name)
+    {
+        var entries = new Dictionary<string, Entry>();
+        var ranges = new List<(long Start, long End, string Name)>();
+        foreach (var item in header.EnumerateObject())
+        {
+            if (item.Name == "__metadata__")
+                continue;
+            var range = item.Value.GetProperty("data_offsets");
+            if (range.GetArrayLength() != 2)
+                throw new InvalidDataException($"Invalid tensor range {item.Name} in {name}");
+            long start = range[0].GetInt64(), end = range[1].GetInt64();
+            if (start < 0 || end < start || end > dataLength || dataBase + end > int.MaxValue)
+                throw new InvalidDataException($"Invalid tensor range {item.Name} in {name}");
+            string type = item.Value.GetProperty("dtype").GetString() ??
+                throw new InvalidDataException($"Missing tensor dtype {item.Name} in {name}");
+            int[] shape = item.Value.GetProperty("shape").Deserialize<int[]>() ??
+                throw new InvalidDataException($"Missing tensor shape {item.Name} in {name}");
+            entries.Add(item.Name, new(checked((int)(dataBase + start)), checked((int)(end - start)), type, shape));
+            ranges.Add((start, end, item.Name));
+        }
+        ranges = ranges.OrderBy(r => r.Start).ThenBy(r => r.End).ToList();
+        for (int i = 1; i < ranges.Count; i++)
+        {
+            var previous = ranges[i - 1];
+            var current = ranges[i];
+            if (current.Start < previous.End)
+                throw new InvalidDataException($"Overlapping tensors {previous.Name} and {current.Name} in {name}");
+        }
+        ValidateModel(name, entries);
+        return entries;
+    }
+
+    private static void Expect(Dictionary<string, Entry> entries, string file, string key, string type, params int[] shape)
+    {
+        if (!entries.TryGetValue(key, out var entry) || entry.Type != type || !entry.Shape.SequenceEqual(shape))
+            throw new InvalidDataException($"Unexpected tensor {key} in {file}");
+        int size = shape.Aggregate(type == "U8" ? 1 : 2, (a, b) => checked(a * b));
+        if (entry.Length != size)
+            throw new InvalidDataException($"Unexpected tensor size {key} in {file}");
+    }
+
+    private static void ValidateModel(string name, Dictionary<string, Entry> entries)
+    {
+        if (name.StartsWith("layer-", StringComparison.Ordinal) &&
+            int.TryParse(name.AsSpan(6, 2), out int layer) && layer is >= 0 and < 52)
+        {
+            foreach (var matrix in Matrices)
+            {
+                string prefix = matrix.Name + ".weight.";
+                if (matrix.Ternary)
+                {
+                    Expect(entries, name, prefix + "q", "U8", checked((matrix.K * matrix.N + 4) / 5));
+                    Expect(entries, name, prefix + "g", "U8", matrix.N, matrix.K / 64);
+                    Expect(entries, name, prefix + "r", "F16", matrix.N, 1);
+                }
+                else
+                    Expect(entries, name, prefix + "q", "U8", matrix.N, matrix.K / 2);
+            }
+            return;
+        }
+        if (name == "scales.st")
+        {
+            for (int i = 0; i < 52; i++)
+            {
+                foreach (string norm in new[] { "input", "post_attention", "pre_feedforward", "post_feedforward" })
+                    Expect(entries, name, $"{i}.{norm}_layernorm.weight", "BF16", 6656);
+                foreach (var matrix in Matrices)
+                {
+                    string prefix = $"{i}.{matrix.Name}.weight.";
+                    Expect(entries, name, prefix + "s", matrix.Ternary ? "U8" : "F16",
+                        matrix.N, matrix.K / (matrix.Ternary ? 128 : 64));
+                    Expect(entries, name, prefix + "d", "F16", matrix.K);
+                }
+            }
+            return;
+        }
+        if (name == "embedding.st")
+        {
+            Expect(entries, name, "model.language_model.embed_tokens.weight.q", "U8", 202048, 2496);
+            Expect(entries, name, "model.language_model.embed_tokens.weight.s", "F16", 202048, 104);
+            Expect(entries, name, "model.language_model.embed_tokens.weight.d", "F16", 6656);
+            return;
+        }
+        if (name == "head.st")
+        {
+            Expect(entries, name, "lm_head.weight.q", "U8", 202048, 3328);
+            Expect(entries, name, "lm_head.weight.s", "F16", 202048, 104);
+            Expect(entries, name, "lm_head.weight.d", "F16", 6656);
+            Expect(entries, name, "model.language_model.norm.weight", "BF16", 6656);
+            return;
+        }
+        throw new InvalidDataException($"Unexpected tensor file: {name}");
+    }
+
+    internal static void CheckFile(string path, string name)
+    {
+        using var stream = File.OpenRead(path);
+        Span<byte> prefix = stackalloc byte[8];
+        stream.ReadExactly(prefix);
+        int size = HeaderSize(prefix, stream.Length, name);
+        byte[] header = new byte[size];
+        stream.ReadExactly(header);
+        using var document = JsonDocument.Parse(header);
+        ReadEntries(document.RootElement, stream.Length - 8 - size, 8 + size, name);
+    }
+
+    // Read the next files while the engine packs and uploads the current one.
+    // At most four standard layer buffers are live, plus the three shared files.
     internal static IEnumerable<TensorFile> ReadOrdered(string path, CancellationToken cancellationToken)
     {
         const int layerBytes = 105_438_666;
@@ -101,8 +255,8 @@ internal sealed class TensorFile
 
     public ReadOnlySpan<byte> Get(string key)
     {
-        var (start, length) = offsets[key];
-        return bytes.AsSpan(start, length);
+        var entry = offsets[key];
+        return bytes.AsSpan(entry.Start, entry.Length);
     }
 }
 
@@ -176,6 +330,7 @@ internal sealed class Weights
         string path = options.ModelPath;
         foreach (string name in new[] { "pack.json", "config.json", "generation_config.json" })
             Checkpoint.CheckFile(path, name);
+        Checkpoint.ValidateConfiguration(path);
         using var files = TensorFile.ReadOrdered(path, cancellationToken).GetEnumerator();
         TensorFile ReadNext() => files.MoveNext() ? files.Current : throw new EndOfStreamException();
         var scales = ReadNext();

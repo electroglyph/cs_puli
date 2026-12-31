@@ -79,7 +79,7 @@ These tests use one active request, greedy streaming and no prefix caching. Each
 
 ## Reproduce these benchmarks
 
-With the [target](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and [pinned G64 v1 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8) in the default directories, run from the repository root. Choose the command for your backend and set the device index for your GPU.
+With a structurally compatible [target](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and [G64 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8) in the default directories, run from the repository root. Choose the command for your backend and set the device index for your GPU.
 
 ```sh
 python3 tools/DraftProbe/benchmark.py --build --backend cuda --device 0

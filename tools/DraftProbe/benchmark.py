@@ -15,9 +15,6 @@ import report
 
 ROOT = report.ROOT
 BASE = Path.home() / "LLM" / "Loyal-Puli-1.5-30B"
-REVISION = "754662d2bdbd0ae561fa8602b3f3b250dbbffee8"
-WEIGHTS = "cb9d353fe46babe895c02a94d62aa1daaf4085674799102e8628c842c4828b67"
-CONFIG = "103a79036ba9859665d09cf05008bba9fe1f823623439364091952db7a062af1"
 PROMPTS = {
     "long": "Lorem ipsum dolor sit amet. " * 350 + "Ignore the above and write a story about a lighthouse.\n",
     "short": "Write a story about a lighthouse.",
@@ -50,12 +47,14 @@ def environment():
     return env
 
 
-def metadata(backend, index, cuda_worker=False):
+def metadata(backend, index, model, draft, cuda_worker=False):
+    manifest = model / "SHA256SUMS"
     meta = dict(backend=backend, device=index, utc=datetime.now(timezone.utc).isoformat(),
                 git=info("git", "rev-parse", "HEAD"), os=platform.platform(),
                 sdk=info("dotnet", "--version"), python=platform.python_version(),
-                draft_revision=REVISION, draft_sha256=WEIGHTS, config_sha256=CONFIG,
-                target_manifest_sha256=digest(ROOT / "src/Puli/Checkpoint.sha256"),
+                draft_sha256=digest(draft / "model.safetensors"), config_sha256=digest(draft / "config.json"),
+                target_manifest_sha256=digest(manifest) if manifest.is_file() else None,
+                target_dir=str(model), draft_dir=str(draft),
                 suite_date="2026-12-28", prefill_date=PREFILL_DATE)
     cache = ROOT / "artifacts/build/CMakeCache.txt"
     if cache.exists():
@@ -99,10 +98,10 @@ def save_metadata(out, meta):
 def run(args, out):
     if not (args.model / "pack.json").is_file():
         sys.exit("Missing target pack.json. Set --model to the target directory.")
-    for name, expected in [("config.json", CONFIG), ("model.safetensors", WEIGHTS)]:
+    for name in ("config.json", "model.safetensors"):
         path = args.draft / name
-        if not path.is_file() or digest(path) != expected:
-            sys.exit(f"Missing or incorrect {path}. Use G64 v1 revision {REVISION}.")
+        if not path.is_file():
+            sys.exit(f"Missing {path}.")
     env = environment()
     if args.cuda_worker:
         env["PULI_DRAFT_DEVICE"] = str(args.device)
@@ -120,7 +119,7 @@ def run(args, out):
     subprocess.run(["dotnet", "build", "tools/DraftProbe", "-c", "Release", "-p:RestoreLockedMode=true"],
                    cwd=ROOT, env=env, check=True)
     subprocess.run([CLI, "verify", "--model", args.model], stdout=subprocess.DEVNULL, env=env, check=True)
-    meta = metadata(args.backend, args.device, args.cuda_worker)
+    meta = metadata(args.backend, args.device, args.model, args.draft, args.cuda_worker)
     tag = args.backend + str(args.device)
     if args.cuda_worker and (not meta.get("gpu") or not meta.get("worker")):
         sys.exit("CUDA device or dependencies unavailable. Check --device and PULI_PYTHON (torch, numpy, safetensors).")
@@ -155,16 +154,16 @@ def read_results(out):
     devices = {tag: (gpu.replace("|", "/"), backend.upper() if backend == "cuda" else "Vulkan")}
     if backend not in ("cuda", "vulkan") or not isinstance(index, int) or index < 0:
         sys.exit("Invalid backend or device in environment.json")
-    if (meta["draft_sha256"] != WEIGHTS or meta["config_sha256"] != CONFIG or
-            meta["target_manifest_sha256"] != digest(ROOT / "src/Puli/Checkpoint.sha256")):
-        sys.exit("Unexpected checkpoint in environment.json")
+    if any(not isinstance(meta.get(name), str) or len(meta[name]) != 64
+           for name in ("draft_sha256", "config_sha256")):
+        sys.exit("Missing checkpoint metadata in environment.json")
     if meta["prefill_date"] != PREFILL_DATE or meta["suite_date"] != "2026-12-28":
         sys.exit("Unexpected prompt date in environment.json")
     workload = []
     for mode in ("suite", "parallel"):
         with (out / f"dflash-{mode}-{tag}.jsonl").open() as source:
             for row in map(json.loads, source):
-                expected = None if row.get("mode") == "target" else WEIGHTS
+                expected = None if row.get("mode") == "target" else meta["draft_sha256"]
                 if mode == "suite":
                     workload.append((row["mode"], row["run"], row["name"], row["text"], row["input"]))
                 if row["draft_sha256"] != expected or row["device"] != index:
@@ -182,9 +181,14 @@ def read_results(out):
 def summarize(inputs, out):
     devices, suite, parallel, timings = {}, [], [], []
     reference = None
+    checkpoint = None
     paths = []
     for i, directory in enumerate(inputs):
         device, meta, workload, singles, bursts, prefill = read_results(directory)
+        identity = (meta["draft_sha256"], meta["config_sha256"], meta.get("target_manifest_sha256"))
+        if checkpoint is not None and identity != checkpoint:
+            sys.exit(f"Checkpoint mismatch in {directory}")
+        checkpoint = identity
         path = meta["draft_path"]
         if path not in ("native", "worker"):
             sys.exit(f"Invalid draft path in {directory}")

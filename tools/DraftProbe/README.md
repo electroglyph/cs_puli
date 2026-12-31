@@ -5,7 +5,7 @@
 Run [benchmark.py](benchmark.py) from the repository root with Python 3.10 or newer. It builds the selected backend with `--build`, runs all three README workloads and writes a standalone Markdown report, CSVs, raw logs and environment details. It never edits the repository benchmark tables. The full sweep includes 16 slots and needs more GPU memory than a single chat. A run can take several minutes.
 
 1. Install the [native build prerequisites](../../docs/runtime.md#build-from-source) for CUDA or Vulkan and the [.NET SDK](../../global.json). Native CUDA and Vulkan use only the Python standard library for the benchmark runner. For the optional Python worker, install GPU-compatible PyTorch, NumPy and safetensors. The runner uses `PULI_PYTHON` if set, then `~/.venv/bin/python` if present, then its own interpreter.
-2. Use the [LoyalAI target pack](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and the [G64 v1 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8). If the files are already present, skip the download. Otherwise, with the Hugging Face CLI installed and model access configured, run the following commands in Bash or PowerShell.
+2. The reference tables use the [LoyalAI target pack](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) and [G64 v1 assistant](https://huggingface.co/electroglyph/Loyal-Puli-1.5-30B-DFlash2-QAT-INT4-G64/tree/754662d2bdbd0ae561fa8602b3f3b250dbbffee8). Other checkpoints with the same tensor and configuration structure are accepted. If the reference files are already present, skip the download. Otherwise, with the Hugging Face CLI installed and model access configured, run the following commands in Bash or PowerShell.
 
 ```sh
 hf download LoyalAI/Loyal-Puli-1.5-30B --local-dir "$HOME/LLM/Loyal-Puli-1.5-30B"
@@ -19,7 +19,7 @@ python3 tools/DraftProbe/benchmark.py --build --backend vulkan --device 0 --out 
 python3 tools/DraftProbe/benchmark.py --build --backend cuda --device 0 --out artifacts/my-cuda
 ```
 
-Use `--model PATH --draft PATH` for different checkpoint directories. The runner verifies the target against the embedded manifest and checks both assistant files by SHA-256. It clears engine tuning overrides, including tree verification, profiling and draft-device routing. It keeps the normal 16-row budget with draft bypass off. The CLI prefill test fixes the template date to 2026-12-29. The scheduler workloads use 2026-12-28 to match the existing reference prompts.
+Use `--model PATH --draft PATH` for different checkpoint directories. The runner validates the target and assistant structures, records their actual SHA-256 values for run identification and rejects mixed checkpoints within a comparison. It does not require a particular training revision. It clears engine tuning overrides, including tree verification, profiling and draft-device routing. It keeps the normal 16-row budget with draft bypass off. The CLI prefill test fixes the template date to 2026-12-29. The scheduler workloads use 2026-12-28 to match the existing reference prompts.
 
 Omit `--build` to reuse an up-to-date native build and published CLI. The runner still builds DraftProbe in Release mode. Omit `--out` to create a timestamped directory under `artifacts/benchmarks`. An existing destination is rejected to protect previous measurements.
 
